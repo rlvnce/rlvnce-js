@@ -55,6 +55,17 @@ describe("triggerCrawl", () => {
     expect(body.source_id).toBe("s1");
   });
 
+  it("resolves source_url against the plain array the API returns", async () => {
+    const fetch = mockFetchSequence([
+      { body: [{ id: "s1", url: "https://example.com" }, { id: "s2", url: "https://example.org" }] },
+      { body: { id: "job-2", status: "pending" } },
+    ]);
+    const client = createClient(fetch);
+    const result = await client.triggerCrawl("corpus-1", { source_url: "https://example.org" });
+    expect(result.id).toBe("job-2");
+    expect(JSON.parse(fetch.mock.calls[1][1].body).source_id).toBe("s2");
+  });
+
   it("throws if source_url not found", async () => {
     const fetch = mockFetchSequence([
       { body: { sources: [] } },

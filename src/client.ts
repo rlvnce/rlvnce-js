@@ -1,4 +1,5 @@
 import { RlvnceApiError } from "./error.js";
+import { VERSION } from "./version.js";
 import { paginateOffset, paginateCursor } from "./pagination.js";
 import type {
   RlvnceClientOptions, RequestOptions, RequestInfo, ResponseInfo,
@@ -10,24 +11,26 @@ import type {
   // Search & Documents
   SearchOptions, SearchResponse, Document, DocumentSummary,
   ListDocumentsOptions, ListDocumentVersionsOptions, SampleDocumentsOptions,
-  ListChangesOptions, Change,
+  ListChangesOptions, Change, DocumentsPage, ChangesPage,
   // Sources
-  SourceInput, Source, SourcesListResponse, SourceStats,
-  ListSourceUrlsOptions, SourceUrl,
+  SourceInput, Source, SourceStats, UpdateSourceParams,
+  ListSourceUrlsOptions, SourceUrl, SourceUrlsPage,
   // Crawls
   TriggerCrawlOptions, CrawlJob, ListCrawlsOptions,
   ListCrawlResultsOptions, CrawlResult,
-  ListCrawlErrorsOptions, CrawlError, CrawlSchedule,
+  ListCrawlErrorsOptions, CrawlError, CrawlSchedule, CrawlJobsPage, CrawlErrorsPage,
   // Policies
   SearchPolicy, Policy,
   // Subscriptions
-  CreateSubscriptionParams, Subscription, ListSubscriptionsOptions,
+  CreateSubscriptionParams, Subscription, SubscriptionList, ListSubscriptionsOptions,
   // Catalog
-  ListCatalogOptions, CatalogEntry,
+  ListCatalogOptions, CatalogEntry, CatalogPage,
   // Apps
-  ListAppsOptions, App,
+  ListAppsOptions, App, AppsPage,
   // Usage
-  GetUsageOptions, Usage, Limits,
+  GetUsageOptions, UsageCounter, Limits,
+  // Messages
+  SendMessageParams, SendMessageResult,
 } from "./types.js";
 
 // Method implementations
@@ -40,12 +43,74 @@ import * as subscriptionsMethods from "./methods/subscriptions.js";
 import * as catalogMethods from "./methods/catalog.js";
 import * as appsMethods from "./methods/apps.js";
 import * as usageMethods from "./methods/usage.js";
+import * as messagesMethods from "./methods/messages.js";
 
 // ---------------------------------------------------------------------------
 // Internal HTTP transport — not exported
 // ---------------------------------------------------------------------------
 
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+
+/** HTTP methods that are safe to repeat after a failure the server may have seen. */
+const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "PATCH"]);
+
+/**
+ * Connection-level error codes that mean the request never reached the server
+ * (refused, DNS failure, no route, connect timeout). Safe to retry for any method.
+ */
+const NOT_SENT_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+/** Longest Retry-After the client will wait for; a longer one ends the retries. */
+const MAX_RETRY_AFTER_MS = 60_000;
+
+/**
+ * Per-request transport options.
+ * @internal
+ */
+export interface TransportRequestOptions extends RequestOptions {
+  /**
+   * Treat this request as safe to repeat (e.g. a search sent as POST), so it is
+   * retried on 5xx and timeouts like a GET. Defaults to true for GET, HEAD,
+   * OPTIONS, PUT, DELETE and PATCH, false for POST.
+   */
+  idempotent?: boolean;
+}
+
+/** Collect `code` values along an error's cause chain (and AggregateError members). */
+function errorCodes(err: unknown, depth = 0): string[] {
+  if (!err || typeof err !== "object" || depth > 5) return [];
+  const e = err as { code?: unknown; cause?: unknown; errors?: unknown };
+  const codes: string[] = [];
+  if (typeof e.code === "string") codes.push(e.code);
+  if (Array.isArray(e.errors)) {
+    for (const inner of e.errors) codes.push(...errorCodes(inner, depth + 1));
+  }
+  codes.push(...errorCodes(e.cause, depth + 1));
+  return codes;
+}
+
+/** True when a fetch error shows the connection was never made. */
+function isNotSentError(err: unknown): boolean {
+  const codes = errorCodes(err);
+  return codes.length > 0 && codes.every((c) => NOT_SENT_ERROR_CODES.has(c));
+}
+
+/** Parse a Retry-After header (seconds or HTTP date) into milliseconds. */
+function parseRetryAfter(value: string | null | undefined): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) return undefined;
+  return Math.max(0, date - Date.now());
+}
 
 interface ErrorBody {
   code?: string;
@@ -79,38 +144,38 @@ export class HttpTransport {
     this.onResponse = options.onResponse;
   }
 
-  async get<T>(path: string, params?: Record<string, string | undefined>, options?: RequestOptions): Promise<T> {
+  async get<T>(path: string, params?: Record<string, string | undefined>, options?: TransportRequestOptions): Promise<T> {
     const url = this.buildUrl(path, params);
-    return this.requestWithRetry<T>(url, { method: "GET" }, options?.signal);
+    return this.requestWithRetry<T>(url, { method: "GET" }, options);
   }
 
-  async post<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  async post<T>(path: string, body?: unknown, options?: TransportRequestOptions): Promise<T> {
     const url = this.buildUrl(path);
     return this.requestWithRetry<T>(url, {
       method: "POST",
       body: body != null ? JSON.stringify(body) : undefined,
-    }, options?.signal);
+    }, options);
   }
 
-  async patch<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  async patch<T>(path: string, body?: unknown, options?: TransportRequestOptions): Promise<T> {
     const url = this.buildUrl(path);
     return this.requestWithRetry<T>(url, {
       method: "PATCH",
       body: body != null ? JSON.stringify(body) : undefined,
-    }, options?.signal);
+    }, options);
   }
 
-  async put<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  async put<T>(path: string, body?: unknown, options?: TransportRequestOptions): Promise<T> {
     const url = this.buildUrl(path);
     return this.requestWithRetry<T>(url, {
       method: "PUT",
       body: body != null ? JSON.stringify(body) : undefined,
-    }, options?.signal);
+    }, options);
   }
 
-  async delete(path: string, options?: RequestOptions): Promise<void> {
+  async delete(path: string, options?: TransportRequestOptions): Promise<void> {
     const url = this.buildUrl(path);
-    await this.requestWithRetry<undefined>(url, { method: "DELETE" }, options?.signal);
+    await this.requestWithRetry<undefined>(url, { method: "DELETE" }, options);
   }
 
   private buildUrl(path: string, params?: Record<string, string | undefined>): string {
@@ -124,8 +189,10 @@ export class HttpTransport {
     return url.toString();
   }
 
-  private async requestWithRetry<T>(url: string, init: RequestInit, userSignal?: AbortSignal): Promise<T> {
+  private async requestWithRetry<T>(url: string, init: RequestInit, options?: TransportRequestOptions): Promise<T> {
     const method = init.method ?? "GET";
+    const userSignal = options?.signal;
+    const idempotent = options?.idempotent ?? IDEMPOTENT_METHODS.has(method);
     let lastError: Error | undefined;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
@@ -144,7 +211,7 @@ export class HttpTransport {
         if (userSignal?.aborted) throw lastError;
 
         // Don't retry non-retryable errors
-        if (!this.isRetryable(lastError)) throw lastError;
+        if (!this.isRetryable(lastError, idempotent)) throw lastError;
 
         // Last attempt — don't retry, throw
         if (attempt === this.maxRetries) throw lastError;
@@ -180,7 +247,7 @@ export class HttpTransport {
           apikey: this.apiKey,
           Authorization: `Bearer ${this.apiKey}`,
           "Content-Type": "application/json",
-          "User-Agent": "@rlvnce/client/0.1.0",
+          "User-Agent": `@rlvnce/client/${VERSION}`,
         },
       });
 
@@ -197,6 +264,7 @@ export class HttpTransport {
         }
         const message = errBody?.message ?? errBody?.error ?? rawText ?? `HTTP ${res.status}`;
         const retryable = errBody?.retryable ?? RETRYABLE_STATUS_CODES.has(res.status);
+        const retryAfterMs = parseRetryAfter(res.headers?.get?.("retry-after"));
 
         this.onResponse?.({ method, url, status: res.status, durationMs, attempt, retryable });
 
@@ -207,6 +275,7 @@ export class HttpTransport {
           retryable,
           errBody?.details,
           errBody?.trace_id,
+          retryAfterMs,
         );
       }
 
@@ -228,24 +297,38 @@ export class HttpTransport {
     }
   }
 
-  private isRetryable(err: Error): boolean {
+  /**
+   * Retry policy.
+   * - Idempotent requests (GET, HEAD, OPTIONS, PUT, DELETE, PATCH, or marked
+   *   `idempotent`): retried on 429, 500, 502, 503, 504, a body with
+   *   `retryable: true`, network errors and timeouts.
+   * - Other requests (POST): retried only when the server surely did not act on
+   *   them: a 429, or a connection that was never made (refused, DNS failure,
+   *   no route, connect timeout). Never on 5xx, resets or timeouts, which may
+   *   come after the server has done the work.
+   * - Any request: a Retry-After longer than 60 s ends the retries.
+   */
+  private isRetryable(err: Error, idempotent: boolean): boolean {
     if (err instanceof RlvnceApiError) {
+      if (err.retryAfterMs !== undefined && err.retryAfterMs > MAX_RETRY_AFTER_MS) return false;
+      if (!idempotent) return err.status === 429;
       return err.retryable || RETRYABLE_STATUS_CODES.has(err.status);
     }
+    if (!idempotent) return isNotSentError(err);
     // Network errors and timeouts are retryable
     return true;
   }
 
   private computeRetryDelay(attempt: number, lastError?: Error): number {
-    // Respect Retry-After header for 429s
-    if (lastError instanceof RlvnceApiError && lastError.status === 429) {
-      // The Retry-After value may be in the error details or message;
-      // for now use the exponential backoff as baseline
-    }
     // Exponential backoff with jitter
     const base = this.retryDelay * Math.pow(2, attempt - 1);
     const jitter = base * 0.2 * Math.random();
-    return base + jitter;
+    const backoff = base + jitter;
+    // Respect Retry-After (429/503) when the server sends it
+    if (lastError instanceof RlvnceApiError && lastError.retryAfterMs !== undefined) {
+      return Math.max(backoff, lastError.retryAfterMs);
+    }
+    return backoff;
   }
 
   private sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -295,7 +378,7 @@ export class RlvnceClient {
   }
 
   /** List documents in a corpus with optional filtering (single page). */
-  async listDocuments(corpusId: string, options?: ListDocumentsOptions): Promise<Record<string, unknown>> {
+  async listDocuments(corpusId: string, options?: ListDocumentsOptions): Promise<DocumentsPage> {
     return searchMethods.listDocuments(this.http, corpusId, options);
   }
 
@@ -304,6 +387,7 @@ export class RlvnceClient {
     yield* paginateCursor<DocumentSummary>(
       (opts) => searchMethods.listDocuments(this.http, corpusId, opts),
       options,
+      "documents",
     );
   }
 
@@ -328,7 +412,7 @@ export class RlvnceClient {
   }
 
   /** List document changes since a timestamp (single page). */
-  async listChanges(corpusId: string, options?: ListChangesOptions): Promise<Record<string, unknown>> {
+  async listChanges(corpusId: string, options?: ListChangesOptions): Promise<ChangesPage> {
     return searchMethods.listChanges(this.http, corpusId, options);
   }
 
@@ -337,22 +421,29 @@ export class RlvnceClient {
     yield* paginateCursor<Change>(
       (opts) => searchMethods.listChanges(this.http, corpusId, opts),
       options,
+      "changes",
     );
   }
 
   // ---- Corpora ----
 
   /** List available corpora (single page). */
-  async listCorpora(options?: ListCorporaOptions): Promise<Record<string, unknown>> {
+  async listCorpora(options?: ListCorporaOptions): Promise<Corpus[]> {
     return corporaMethods.listCorpora(this.http, options);
   }
 
-  /** Auto-paginate all corpora. */
+  /** List every corpus (one request; the endpoint returns them all). */
   async *listAllCorpora(options?: Omit<ListCorporaOptions, "offset">): AsyncGenerator<Corpus> {
-    yield* paginateOffset<Corpus>(
-      (opts) => corporaMethods.listCorpora(this.http, opts),
-      options,
-    );
+    // GET /v1/corpora without limit/offset returns every corpus as one array,
+    // so one request is enough (`limit` is not needed as a page size here).
+    const page = await corporaMethods.listCorpora(this.http, {
+      status: options?.status,
+      signal: options?.signal,
+    });
+    const items = (Array.isArray(page) ? page : []) as Corpus[];
+    for (const item of items) {
+      yield item;
+    }
   }
 
   /** Get full corpus detail including sources and policy. */
@@ -398,7 +489,7 @@ export class RlvnceClient {
   }
 
   /** List all sources for a corpus. */
-  async listSources(corpusId: string): Promise<SourcesListResponse> {
+  async listSources(corpusId: string): Promise<Source[]> {
     return sourcesMethods.listSources(this.http, corpusId);
   }
 
@@ -408,7 +499,7 @@ export class RlvnceClient {
   }
 
   /** List indexed URLs for a source (single page). */
-  async listSourceUrls(corpusId: string, sourceId: string, options?: ListSourceUrlsOptions): Promise<Record<string, unknown>> {
+  async listSourceUrls(corpusId: string, sourceId: string, options?: ListSourceUrlsOptions): Promise<SourceUrlsPage> {
     return sourcesMethods.listSourceUrls(this.http, corpusId, sourceId, options);
   }
 
@@ -417,12 +508,27 @@ export class RlvnceClient {
     yield* paginateCursor<SourceUrl>(
       (opts) => sourcesMethods.listSourceUrls(this.http, corpusId, sourceId, opts),
       options,
+      "urls",
     );
   }
 
-  /** Update a source's config (merge semantics). */
-  async updateSource(corpusId: string, sourceId: string, sourceConfig: Record<string, unknown>): Promise<Source> {
-    return sourcesMethods.updateSource(this.http, corpusId, sourceId, sourceConfig);
+  /**
+   * Update a source. Pass any of the PATCH fields: `source_config` (merged into
+   * the current one), `config_override_enabled`, `connector_config_override`,
+   * `crawl_defense_override` (each override replaces the whole object; pass `{}`
+   * to clear, `null` is ignored by the API) and `auto_configure`.
+   *
+   * @example client.updateSource(corpusId, sourceId, { crawl_defense_override: { prefix_depth: 3 } })
+   */
+  async updateSource(corpusId: string, sourceId: string, update: UpdateSourceParams): Promise<Source>;
+  /**
+   * Update a source's source_config (merge semantics). The 1.1 call form: an
+   * object whose keys are not all PATCH field names is taken as source_config.
+   * @deprecated Pass `{ source_config: {...} }` instead.
+   */
+  async updateSource(corpusId: string, sourceId: string, sourceConfig: Record<string, unknown>): Promise<Source>;
+  async updateSource(corpusId: string, sourceId: string, update: UpdateSourceParams | Record<string, unknown>): Promise<Source> {
+    return sourcesMethods.updateSource(this.http, corpusId, sourceId, update);
   }
 
   /** Reset the circuit breaker for a source (clears consecutive failures). */
@@ -448,7 +554,7 @@ export class RlvnceClient {
   }
 
   /** List crawl history for a corpus (single page). */
-  async listCrawls(corpusId: string, options?: ListCrawlsOptions): Promise<Record<string, unknown>> {
+  async listCrawls(corpusId: string, options?: ListCrawlsOptions): Promise<CrawlJobsPage> {
     return crawlsMethods.listCrawls(this.http, corpusId, options);
   }
 
@@ -457,15 +563,24 @@ export class RlvnceClient {
     yield* paginateOffset<CrawlJob>(
       (opts) => crawlsMethods.listCrawls(this.http, corpusId, opts),
       options,
+      "jobs",
     );
   }
 
-  /** List per-URL crawl results (single page). */
+  /**
+   * List per-URL crawl results (single page).
+   * @deprecated The server removed this endpoint: it answers 410 Gone. Use the
+   * job counters from `getCrawlStatus` and `listCrawlErrors` instead.
+   */
   async listCrawlResults(corpusId: string, jobId: string, options?: ListCrawlResultsOptions): Promise<Record<string, unknown>> {
     return crawlsMethods.listCrawlResults(this.http, corpusId, jobId, options);
   }
 
-  /** Auto-paginate all crawl results. */
+  /**
+   * Auto-paginate all crawl results.
+   * @deprecated The server removed this endpoint: it answers 410 Gone. Use the
+   * job counters from `getCrawlStatus` and `listAllCrawlErrors` instead.
+   */
   async *listAllCrawlResults(corpusId: string, jobId: string, options?: Omit<ListCrawlResultsOptions, "cursor">): AsyncGenerator<CrawlResult> {
     yield* paginateCursor<CrawlResult>(
       (opts) => crawlsMethods.listCrawlResults(this.http, corpusId, jobId, opts),
@@ -474,7 +589,7 @@ export class RlvnceClient {
   }
 
   /** List crawl errors (single page). */
-  async listCrawlErrors(corpusId: string, jobId: string, options?: ListCrawlErrorsOptions): Promise<Record<string, unknown>> {
+  async listCrawlErrors(corpusId: string, jobId: string, options?: ListCrawlErrorsOptions): Promise<CrawlErrorsPage> {
     return crawlsMethods.listCrawlErrors(this.http, corpusId, jobId, options);
   }
 
@@ -483,6 +598,8 @@ export class RlvnceClient {
     yield* paginateCursor<CrawlError>(
       (opts) => crawlsMethods.listCrawlErrors(this.http, corpusId, jobId, opts),
       options,
+      "errors",
+      "next_cursor",
     );
   }
 
@@ -506,14 +623,14 @@ export class RlvnceClient {
   }
 
   /** List active webhooks for a corpus. */
-  async listSubscriptions(corpusId: string, options?: ListSubscriptionsOptions): Promise<Record<string, unknown>> {
+  async listSubscriptions(corpusId: string, options?: ListSubscriptionsOptions): Promise<SubscriptionList> {
     return subscriptionsMethods.listSubscriptions(this.http, corpusId, options);
   }
 
   // ---- Catalog ----
 
   /** Browse the published corpus catalog. */
-  async listCatalog(options?: ListCatalogOptions): Promise<Record<string, unknown>> {
+  async listCatalog(options?: ListCatalogOptions): Promise<CatalogPage> {
     return catalogMethods.listCatalog(this.http, options);
   }
 
@@ -522,6 +639,7 @@ export class RlvnceClient {
     yield* paginateOffset<CatalogEntry>(
       (opts) => catalogMethods.listCatalog(this.http, opts),
       options,
+      "entries",
     );
   }
 
@@ -538,7 +656,7 @@ export class RlvnceClient {
   // ---- Apps ----
 
   /** List available connector/ranker apps. */
-  async listApps(options?: ListAppsOptions): Promise<Record<string, unknown>> {
+  async listApps(options?: ListAppsOptions): Promise<AppsPage> {
     return appsMethods.listApps(this.http, options);
   }
 
@@ -547,6 +665,7 @@ export class RlvnceClient {
     yield* paginateOffset<App>(
       (opts) => appsMethods.listApps(this.http, opts),
       options,
+      "apps",
     );
   }
 
@@ -558,12 +677,23 @@ export class RlvnceClient {
   // ---- Usage ----
 
   /** Get current metered usage counters. */
-  async getUsage(options?: GetUsageOptions): Promise<Usage> {
+  async getUsage(options?: GetUsageOptions): Promise<UsageCounter[]> {
     return usageMethods.getUsage(this.http, options);
   }
 
   /** Get plan limits and remaining quota. */
   async getLimits(): Promise<Limits> {
     return usageMethods.getLimits(this.http);
+  }
+
+  // ---- Messages ----
+
+  /**
+   * Send a message to the RLVNCE team (feedback, a question, a problem).
+   * Subject 1-200 characters, message 1-5000. The API caps messages per day
+   * and answers 429 past the cap.
+   */
+  async sendMessage(params: SendMessageParams): Promise<SendMessageResult> {
+    return messagesMethods.sendMessage(this.http, params);
   }
 }

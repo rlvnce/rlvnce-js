@@ -158,7 +158,10 @@ const client = new RlvnceClient({
 });
 ```
 
-Retries use exponential backoff with jitter. Retryable status codes: 429, 500, 502, 503, 504. Network errors and timeouts are also retried. The `Retry-After` header on 429 responses is respected.
+Retries use exponential backoff with jitter. A `Retry-After` header is respected; if it asks for more than 60 seconds the client stops retrying and throws (`err.retryAfterMs` holds the wait).
+
+- **Reads and idempotent writes** (GET, PUT, PATCH, DELETE, and `search`, `subscribeCorpus`, `resetSource`): retried on 429, 500, 502, 503, 504, network errors and timeouts.
+- **Other POSTs** (`createCorpus`, `addSources`, `triggerCrawl`, `createSubscription`, `sendMessage`, ...): retried only when the server surely did not act on the request: a 429, or a connection that was never made (refused, DNS failure, no route, connect timeout). A 5xx, a reset connection or a timeout is thrown at once, because the server may already have done the work and a retry could create a duplicate. Check the state (e.g. `listCrawls`) before you repeat such a call.
 
 ## API Reference
 
@@ -195,7 +198,7 @@ Full-text search over a corpus. See [Search](#search) section above for detailed
 | `updated_after` | `string` | ISO 8601 — documents last updated after this time |
 | `updated_before` | `string` | ISO 8601 — documents last updated before this time |
 
-**Returns:** `SearchResponse` — `{ results: SearchResult[], total?, query_ms? }`
+**Returns:** `SearchResponse` — `{ results: SearchResult[], total_count, query_time_ms, timing? }`; each result is `{ doc_id, url, title, snippet, score, attributes?, content_type?, created_at?, updated_at? }`
 
 #### `viewCache(corpusId, documentId)`
 
@@ -224,13 +227,12 @@ Paginated document metadata list (no body content). Use `listAllDocuments()` for
 | Parameter | Type | Description |
 |---|---|---|
 | `corpusId` | `string` | UUID of the corpus |
-| `options.source_id` | `string` | Filter by source UUID (mutually exclusive with `url_prefix`) |
-| `options.content_type` | `string` | Filter by MIME type |
-| `options.url_prefix` | `string` | Filter by URL prefix (mutually exclusive with `source_id`) |
-| `options.indexed_after` | `string` | ISO 8601 — first indexed after |
-| `options.indexed_before` | `string` | ISO 8601 — first indexed before |
 | `options.limit` | `number` | Max documents per page (1-200, default 50) |
 | `options.cursor` | `string` | Pagination cursor from previous response |
+
+**Returns:** `DocumentsPage` — `{ corpus_id, documents: [{ document_id }], returned, cursor?, has_more }`
+
+The filters `source_id`, `content_type`, `url_prefix`, `indexed_after` and `indexed_before` are deprecated: the API ignores them.
 
 #### `listDocumentVersions(corpusId, documentId, options?)`
 
@@ -274,9 +276,11 @@ Change feed since a timestamp with cursor pagination. Use `listAllChanges()` for
 |---|---|---|
 | `corpusId` | `string` | UUID of the corpus |
 | `options.since` | `string` | ISO 8601 — changes after this time |
-| `options.limit` | `number` | Max changes to return (1-100, default 20) |
+| `options.limit` | `number` | Max changes to return (default 50, max 1000) |
 | `options.cursor` | `string` | Pagination cursor from previous response |
-| `options.types` | `string` | Comma-separated change types: `"created"`, `"updated"`, `"deleted"` |
+| `options.event_types` | `string` | Comma-separated: `"created"`, `"updated"`, `"deleted"` (`options.types` still works, deprecated) |
+
+**Returns:** `ChangesPage` — `{ changes: [{ event_id, document_id, event_type, url?, title?, occurred_at }], cursor?, has_more }`
 
 ---
 
@@ -284,13 +288,15 @@ Change feed since a timestamp with cursor pagination. Use `listAllChanges()` for
 
 #### `listCorpora(options?)`
 
-List available corpora. Use `listAllCorpora()` for auto-pagination.
+List your corpora and the catalog corpora you subscribe to. Without `limit`, all are returned.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `options.limit` | `number` | Max corpora to return (1-100, default 20) |
-| `options.offset` | `number` | Number to skip |
-| `options.status` | `string` | Filter: `"active"`, `"building"`, or `"error"` |
+| `options.limit` | `number` | Max corpora to return (1-100). Omit for all |
+| `options.offset` | `number` | Number to skip (>= 0) |
+| `options.status` | `string` | Exact status: `"creating"`, `"active"` or `"deleting"` |
+
+**Returns:** `Corpus[]` — a plain array (`{ id, name, description?, status, ownership, ... }`)
 
 #### `getCorpus(corpusId)`
 
@@ -371,7 +377,7 @@ Add source URLs to a corpus. Each source is added individually — partial failu
 | Parameter | Type | Description |
 |---|---|---|
 | `corpusId` | `string` | UUID of the corpus |
-| `sources` | `SourceInput[]` | Array of `{ url, source_config? }` |
+| `sources` | `SourceInput[]` | Array of `{ url, source_config? }`. `source_config.url` is set from `url` unless you give it |
 
 **Returns:** `Array<{ url, source?, error? }>` — per-source results
 
@@ -383,13 +389,13 @@ Remove a source and its indexed documents from a corpus.
 
 List all sources for a corpus.
 
-**Returns:** `SourcesListResponse` — `{ sources: Source[] }`
+**Returns:** `Source[]` — `{ id, url, source_config?, config_override_enabled, connector_config_override?, crawl_defense_override?, auto_configure, doc_count, error_count, consecutive_failures, last_crawled_at?, last_error_type? }`
 
 #### `getSourceStats(corpusId, sourceId)`
 
 Detailed per-source crawl stats.
 
-**Returns:** `SourceStats` — `{ id, url, document_count?, error_count?, last_crawled_at?, last_error_type?, consecutive_failures? }`
+**Returns:** `SourceStats` — the same fields as a `Source`
 
 #### `listSourceUrls(corpusId, sourceId, options?)`
 
@@ -400,15 +406,28 @@ List indexed URLs for a source. Use `listAllSourceUrls()` for auto-pagination.
 | `options.limit` | `number` | Max URLs per page (1-200, default 50) |
 | `options.cursor` | `string` | Pagination cursor |
 
-#### `updateSource(corpusId, sourceId, sourceConfig)`
+#### `updateSource(corpusId, sourceId, update)`
 
-Update a source's config. Fields are merged with existing config — unmentioned fields are preserved.
+Update a source. Give at least one field.
 
 | Parameter | Type | Description |
 |---|---|---|
 | `corpusId` | `string` | UUID of the corpus |
 | `sourceId` | `string` | UUID of the source |
-| `sourceConfig` | `Record<string, unknown>` | Config fields to set/update (e.g. `allowed_domains`, `exclude_url_patterns`) |
+| `update.source_config` | `Record<string, unknown>` | Merged with the current config — unmentioned fields are preserved |
+| `update.config_override_enabled` | `boolean` | Whether the overrides below apply |
+| `update.connector_config_override` | `Record<string, unknown>` | Replaces the whole override. `{}` clears it (`null` is ignored by the API) |
+| `update.crawl_defense_override` | `CrawlDefenseOverride` | `max_urls_per_host`, `max_urls_per_prefix`, `max_urls_per_template`, `max_duplicate_content_pages`, `prefix_depth`, `circuit_breaker_threshold` (1-1000). Replaces the whole override |
+| `update.auto_configure` | `boolean` | Auto-detect source config before the next crawl |
+
+```typescript
+await client.updateSource(corpusId, sourceId, {
+  config_override_enabled: true,
+  crawl_defense_override: { prefix_depth: 3 },
+});
+```
+
+The 1.1 form `updateSource(corpusId, sourceId, sourceConfig)` still works and is deprecated: an object whose keys are not all field names above is taken as a `source_config`.
 
 ---
 
@@ -448,7 +467,7 @@ Crawl history. Use `listAllCrawls()` for auto-pagination.
 
 #### `listCrawlResults(corpusId, jobId, options?)`
 
-Per-URL crawl results. Use `listAllCrawlResults()` for auto-pagination.
+**Deprecated.** The server removed per-URL crawl results and answers `410 Gone`. Use the job counters from `getCrawlStatus()` and `listCrawlErrors()` instead. `listAllCrawlResults()` is deprecated for the same reason.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -471,7 +490,7 @@ Failed URLs from a crawl job. Use `listAllCrawlErrors()` for auto-pagination.
 
 Get crawl schedule configuration.
 
-**Returns:** `CrawlSchedule` — `{ schedule_type?, auto_crawl?, last_crawl_at?, next_crawl_at?, overdue? }`
+**Returns:** `CrawlSchedule` — `{ corpus_id, schedule, auto_crawl_active, last_completed_at?, next_crawl_at?, is_overdue, crawl_active }`
 
 ---
 
@@ -519,6 +538,8 @@ List webhooks for a corpus.
 | Parameter | Type | Description |
 |---|---|---|
 | `options.status` | `string?` | Filter: `"active"`, `"paused"`, or `"disabled"` |
+
+**Returns:** `SubscriptionList` — `{ subscriptions: Subscription[] }`
 
 ---
 
@@ -574,13 +595,26 @@ Current metered usage counters.
 |---|---|---|
 | `options.period` | `string?` | Billing period in `YYYY-MM` format (e.g. `"2026-03"`) |
 
-**Returns:** `Usage` — `{ queries?, crawl_pages?, crawl_bytes?, document_fetches?, storage_bytes? }`
+**Returns:** `UsageCounter[]` — one `{ meter, period, count, corpus_id?, updated_at, ... }` per meter (`queries`, `crawl_pages`, `document_fetches`, `storage_bytes`, `crawl_bytes`) and corpus
 
 #### `getLimits()`
 
 Plan limits and remaining quota.
 
-**Returns:** `Limits` — `{ tier?, max_corpora?, included_searches? }`
+**Returns:** `Limits` — `{ plan: { tier, name, max_corpora, included_searches, ... }, usage: { corpora, api_keys, searches_this_month, ingestions_this_month, extracts_this_month, indexed_docs } }`, each usage entry `{ current, limit }` (`limit` null when unlimited)
+
+### Messages
+
+#### `sendMessage({ subject, message })`
+
+Send a message to the RLVNCE team: feedback, a question, a problem. The API caps messages per day and answers 429 past the cap.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `subject` | `string` | 1-200 characters |
+| `message` | `string` | 1-5000 characters |
+
+**Returns:** `SendMessageResult` — `{ id, subject, created_at }`
 
 ---
 
@@ -601,15 +635,27 @@ Every paginated endpoint has two variants:
 
 ```typescript
 // Single page — you manage pagination
-const page = await client.listCorpora({ limit: 20, offset: 0 });
+const page = await client.listCrawls(corpusId, { limit: 20, offset: 0 });
+console.log(page.jobs, page.total);
 
 // Auto-iterate all pages — async generator
-for await (const corpus of client.listAllCorpora({ limit: 50 })) {
-  console.log(corpus.name);
+for await (const job of client.listAllCrawls(corpusId)) {
+  console.log(job.id, job.status);
 }
 ```
 
-Offset-based endpoints (corpora, crawls, catalog, apps) use `limit`/`offset`. Cursor-based endpoints (documents, changes, crawl results/errors, source URLs) use `limit`/`cursor`.
+| Helper | Reads | Pages by |
+|---|---|---|
+| `listAllCorpora` | plain array | one request (the endpoint returns every corpus) |
+| `listAllCrawls` | `jobs` | `limit`/`offset` until `total` |
+| `listAllCatalog` | `entries` | `limit`/`offset` until `total` |
+| `listAllApps` | `apps` | `limit`/`offset` until `total` |
+| `listAllDocuments` | `documents` | `cursor` while `has_more` |
+| `listAllChanges` | `changes` | `cursor` while `has_more` |
+| `listAllSourceUrls` | `urls` | `cursor` while `has_more` |
+| `listAllCrawlErrors` | `errors` | `next_cursor` until `null` |
+
+`paginateOffset(fn, options, itemsKey)` and `paginateCursor(fn, options, itemsKey, cursorKey)` are exported for custom use; both accept a page that is a plain array.
 
 ## Error Handling
 

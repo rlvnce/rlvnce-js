@@ -7,6 +7,8 @@ import type {
   ListDocumentVersionsOptions,
   SampleDocumentsOptions,
   ListChangesOptions,
+  DocumentsPage,
+  ChangesPage,
   RequestOptions,
 } from "../types.js";
 
@@ -22,7 +24,11 @@ export async function search(
   if (options?.filters) body.filters = options.filters;
   if (options?.attribute_filters) body.attribute_filters = options.attribute_filters;
   if (options?.attribute_boosts) body.attribute_boosts = options.attribute_boosts;
-  return http.post<SearchResponse>(`/v1/corpora/${corpusId}/search`, body, options);
+  // Search is a read sent as POST: safe to retry like a GET.
+  return http.post<SearchResponse>(`/v1/corpora/${corpusId}/search`, body, {
+    signal: options?.signal,
+    idempotent: true,
+  });
 }
 
 export async function viewCache(
@@ -41,7 +47,7 @@ export async function listDocuments(
   http: HttpTransport,
   corpusId: string,
   options?: ListDocumentsOptions,
-): Promise<Record<string, unknown>> {
+): Promise<DocumentsPage> {
   const params: Record<string, string | undefined> = {};
   if (options?.source_id) params.source_id = options.source_id;
   if (options?.content_type) params.content_type = options.content_type;
@@ -50,7 +56,7 @@ export async function listDocuments(
   if (options?.indexed_before) params.indexed_before = options.indexed_before;
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.cursor) params.cursor = options.cursor;
-  return http.get<Record<string, unknown>>(`/v1/corpora/${corpusId}/documents`, params, options);
+  return http.get<DocumentsPage>(`/v1/corpora/${corpusId}/documents`, params, options);
 }
 
 export async function sampleDocuments(
@@ -98,11 +104,13 @@ export async function listChanges(
   http: HttpTransport,
   corpusId: string,
   options?: ListChangesOptions,
-): Promise<Record<string, unknown>> {
+): Promise<ChangesPage> {
   const params: Record<string, string | undefined> = {};
   if (options?.since) params.since = options.since;
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.cursor) params.cursor = options.cursor;
-  if (options?.types) params.types = options.types;
-  return http.get<Record<string, unknown>>(`/v1/corpora/${corpusId}/changes`, params, options);
+  // The API reads `event_types`; `types` is the old option name.
+  const eventTypes = options?.event_types ?? options?.types;
+  if (eventTypes) params.event_types = eventTypes;
+  return http.get<ChangesPage>(`/v1/corpora/${corpusId}/changes`, params, options);
 }
