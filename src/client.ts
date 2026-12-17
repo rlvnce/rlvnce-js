@@ -13,8 +13,8 @@ import type {
   ListDocumentsOptions, ListDocumentVersionsOptions, SampleDocumentsOptions,
   ListChangesOptions, Change,
   // Sources
-  SourceInput, Source, SourcesListResponse, SourceStats,
-  ListSourceUrlsOptions, SourceUrl,
+  SourceInput, Source, SourceStats, UpdateSourceParams,
+  ListSourceUrlsOptions, SourceUrl, SourceUrlsPage,
   // Crawls
   TriggerCrawlOptions, CrawlJob, ListCrawlsOptions,
   ListCrawlResultsOptions, CrawlResult,
@@ -486,7 +486,7 @@ export class RlvnceClient {
   }
 
   /** List all sources for a corpus. */
-  async listSources(corpusId: string): Promise<SourcesListResponse> {
+  async listSources(corpusId: string): Promise<Source[]> {
     return sourcesMethods.listSources(this.http, corpusId);
   }
 
@@ -496,7 +496,7 @@ export class RlvnceClient {
   }
 
   /** List indexed URLs for a source (single page). */
-  async listSourceUrls(corpusId: string, sourceId: string, options?: ListSourceUrlsOptions): Promise<Record<string, unknown>> {
+  async listSourceUrls(corpusId: string, sourceId: string, options?: ListSourceUrlsOptions): Promise<SourceUrlsPage> {
     return sourcesMethods.listSourceUrls(this.http, corpusId, sourceId, options);
   }
 
@@ -509,9 +509,23 @@ export class RlvnceClient {
     );
   }
 
-  /** Update a source's config (merge semantics). */
-  async updateSource(corpusId: string, sourceId: string, sourceConfig: Record<string, unknown>): Promise<Source> {
-    return sourcesMethods.updateSource(this.http, corpusId, sourceId, sourceConfig);
+  /**
+   * Update a source. Pass any of the PATCH fields: `source_config` (merged into
+   * the current one), `config_override_enabled`, `connector_config_override`,
+   * `crawl_defense_override` (each override replaces the whole object; pass `{}`
+   * to clear, `null` is ignored by the API) and `auto_configure`.
+   *
+   * @example client.updateSource(corpusId, sourceId, { crawl_defense_override: { prefix_depth: 3 } })
+   */
+  async updateSource(corpusId: string, sourceId: string, update: UpdateSourceParams): Promise<Source>;
+  /**
+   * Update a source's source_config (merge semantics). The 1.1 call form: an
+   * object whose keys are not all PATCH field names is taken as source_config.
+   * @deprecated Pass `{ source_config: {...} }` instead.
+   */
+  async updateSource(corpusId: string, sourceId: string, sourceConfig: Record<string, unknown>): Promise<Source>;
+  async updateSource(corpusId: string, sourceId: string, update: UpdateSourceParams | Record<string, unknown>): Promise<Source> {
+    return sourcesMethods.updateSource(this.http, corpusId, sourceId, update);
   }
 
   /** Reset the circuit breaker for a source (clears consecutive failures). */

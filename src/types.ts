@@ -149,7 +149,8 @@ export interface CloneCorpusResult {
 
 export interface CorpusDetail extends Corpus {
   policy?: Policy | null;
-  sources?: SourcesListResponse | null;
+  /** The corpus's sources, or null if they could not be read. */
+  sources?: Source[] | null;
 }
 
 export interface CorpusMetrics {
@@ -196,35 +197,72 @@ export interface Policy {
 
 export interface SourceInput {
   url: string;
+  /** Connector input. `url` is filled in from `SourceInput.url` unless given here. */
   source_config?: Record<string, unknown>;
+}
+
+/** Per-source crawl defense limits. Unknown keys are rejected by the API. */
+export interface CrawlDefenseOverride {
+  max_urls_per_host?: number;
+  max_urls_per_prefix?: number;
+  max_urls_per_template?: number;
+  max_duplicate_content_pages?: number;
+  prefix_depth?: number;
+  /** 1-1000. */
+  circuit_breaker_threshold?: number;
 }
 
 export interface Source {
   id: string;
   url: string;
+  corpus_id?: string;
   source_config?: Record<string, unknown> | null;
-  status?: string;
-  document_count?: number;
+  config_override_enabled?: boolean;
+  connector_config_override?: Record<string, unknown>;
+  crawl_defense_override?: CrawlDefenseOverride;
+  auto_configure?: boolean;
+  created_at?: string;
+  doc_count?: number;
   error_count?: number;
   last_crawled_at?: string;
+  last_error_type?: string;
+  consecutive_failures?: number;
+  /** @deprecated Not returned by the API. */
+  status?: string;
+  /** @deprecated Not returned by the API; use `doc_count`. */
+  document_count?: number;
   [key: string]: unknown;
 }
 
+/**
+ * Fields of PATCH /v1/corpora/{id}/sources/{sourceId}. At least one is required.
+ */
+export interface UpdateSourceParams {
+  /** Merged into the current source_config (keys you pass win). */
+  source_config?: Record<string, unknown>;
+  /** Whether the overrides below apply. */
+  config_override_enabled?: boolean;
+  /**
+   * Replaces the whole connector config override. `null` does not clear it
+   * (the API ignores null); pass `{}` for no overrides.
+   */
+  connector_config_override?: Record<string, unknown>;
+  /**
+   * Replaces the whole crawl defense override. `null` does not clear it
+   * (the API ignores null); pass `{}` for no overrides.
+   */
+  crawl_defense_override?: CrawlDefenseOverride;
+  auto_configure?: boolean;
+}
+
+/** @deprecated GET /v1/corpora/{id}/sources returns a plain array; `listSources` returns `Source[]`. */
 export interface SourcesListResponse {
   sources: Source[];
   [key: string]: unknown;
 }
 
-export interface SourceStats {
-  id: string;
-  url: string;
-  document_count?: number;
-  error_count?: number;
-  last_crawled_at?: string;
-  last_error_type?: string;
-  consecutive_failures?: number;
-  [key: string]: unknown;
-}
+/** GET /v1/corpora/{id}/sources/{sourceId}: the source with its counters. */
+export interface SourceStats extends Source {}
 
 export interface ListSourceUrlsOptions extends RequestOptions {
   limit?: number;
@@ -234,6 +272,16 @@ export interface ListSourceUrlsOptions extends RequestOptions {
 export interface SourceUrl {
   url: string;
   document_id?: string;
+  [key: string]: unknown;
+}
+
+/** GET /v1/corpora/{id}/sources/{sourceId}/urls */
+export interface SourceUrlsPage {
+  source_id: string;
+  source_url: string;
+  urls: SourceUrl[];
+  cursor?: string;
+  has_more: boolean;
   [key: string]: unknown;
 }
 

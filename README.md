@@ -376,7 +376,7 @@ Add source URLs to a corpus. Each source is added individually — partial failu
 | Parameter | Type | Description |
 |---|---|---|
 | `corpusId` | `string` | UUID of the corpus |
-| `sources` | `SourceInput[]` | Array of `{ url, source_config? }` |
+| `sources` | `SourceInput[]` | Array of `{ url, source_config? }`. `source_config.url` is set from `url` unless you give it |
 
 **Returns:** `Array<{ url, source?, error? }>` — per-source results
 
@@ -388,13 +388,13 @@ Remove a source and its indexed documents from a corpus.
 
 List all sources for a corpus.
 
-**Returns:** `SourcesListResponse` — `{ sources: Source[] }`
+**Returns:** `Source[]` — `{ id, url, source_config?, config_override_enabled, connector_config_override?, crawl_defense_override?, auto_configure, doc_count, error_count, consecutive_failures, last_crawled_at?, last_error_type? }`
 
 #### `getSourceStats(corpusId, sourceId)`
 
 Detailed per-source crawl stats.
 
-**Returns:** `SourceStats` — `{ id, url, document_count?, error_count?, last_crawled_at?, last_error_type?, consecutive_failures? }`
+**Returns:** `SourceStats` — the same fields as a `Source`
 
 #### `listSourceUrls(corpusId, sourceId, options?)`
 
@@ -405,15 +405,28 @@ List indexed URLs for a source. Use `listAllSourceUrls()` for auto-pagination.
 | `options.limit` | `number` | Max URLs per page (1-200, default 50) |
 | `options.cursor` | `string` | Pagination cursor |
 
-#### `updateSource(corpusId, sourceId, sourceConfig)`
+#### `updateSource(corpusId, sourceId, update)`
 
-Update a source's config. Fields are merged with existing config — unmentioned fields are preserved.
+Update a source. Give at least one field.
 
 | Parameter | Type | Description |
 |---|---|---|
 | `corpusId` | `string` | UUID of the corpus |
 | `sourceId` | `string` | UUID of the source |
-| `sourceConfig` | `Record<string, unknown>` | Config fields to set/update (e.g. `allowed_domains`, `exclude_url_patterns`) |
+| `update.source_config` | `Record<string, unknown>` | Merged with the current config — unmentioned fields are preserved |
+| `update.config_override_enabled` | `boolean` | Whether the overrides below apply |
+| `update.connector_config_override` | `Record<string, unknown>` | Replaces the whole override. `{}` clears it (`null` is ignored by the API) |
+| `update.crawl_defense_override` | `CrawlDefenseOverride` | `max_urls_per_host`, `max_urls_per_prefix`, `max_urls_per_template`, `max_duplicate_content_pages`, `prefix_depth`, `circuit_breaker_threshold` (1-1000). Replaces the whole override |
+| `update.auto_configure` | `boolean` | Auto-detect source config before the next crawl |
+
+```typescript
+await client.updateSource(corpusId, sourceId, {
+  config_override_enabled: true,
+  crawl_defense_override: { prefix_depth: 3 },
+});
+```
+
+The 1.1 form `updateSource(corpusId, sourceId, sourceConfig)` still works and is deprecated: an object whose keys are not all field names above is taken as a `source_config`.
 
 ---
 
