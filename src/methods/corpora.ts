@@ -20,12 +20,12 @@ import type {
 export async function listCorpora(
   http: HttpTransport,
   options?: ListCorporaOptions,
-): Promise<Record<string, unknown>> {
+): Promise<Corpus[]> {
   const params: Record<string, string | undefined> = {};
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.offset !== undefined) params.offset = String(options.offset);
   if (options?.status) params.status = options.status;
-  return http.get<Record<string, unknown>>("/v1/corpora", params);
+  return http.get<Corpus[]>("/v1/corpora", params, options);
 }
 
 export async function getCorpus(

@@ -425,7 +425,7 @@ export class RlvnceClient {
   // ---- Corpora ----
 
   /** List available corpora (single page). */
-  async listCorpora(options?: ListCorporaOptions): Promise<Record<string, unknown>> {
+  async listCorpora(options?: ListCorporaOptions): Promise<Corpus[]> {
     return corporaMethods.listCorpora(this.http, options);
   }
 

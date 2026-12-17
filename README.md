@@ -287,13 +287,15 @@ Change feed since a timestamp with cursor pagination. Use `listAllChanges()` for
 
 #### `listCorpora(options?)`
 
-List available corpora. Use `listAllCorpora()` for auto-pagination.
+List your corpora and the catalog corpora you subscribe to. Without `limit`, all are returned.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `options.limit` | `number` | Max corpora to return (1-100, default 20) |
-| `options.offset` | `number` | Number to skip |
-| `options.status` | `string` | Filter: `"active"`, `"building"`, or `"error"` |
+| `options.limit` | `number` | Max corpora to return (1-100). Omit for all |
+| `options.offset` | `number` | Number to skip (>= 0) |
+| `options.status` | `string` | Exact status: `"creating"`, `"active"` or `"deleting"` |
+
+**Returns:** `Corpus[]` — a plain array (`{ id, name, description?, status, ownership, ... }`)
 
 #### `getCorpus(corpusId)`
 

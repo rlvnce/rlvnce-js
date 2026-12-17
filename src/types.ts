@@ -68,7 +68,13 @@ export interface Corpus {
   id: string;
   name: string;
   description?: string;
-  status?: string;
+  /** "creating", "active" or "deleting". */
+  status?: CorpusStatus;
+  tenant_id?: string;
+  version_retention?: number;
+  created_by?: string;
+  /** "owned" for your corpora, "subscribed" for catalog corpora you subscribe to. */
+  ownership?: string;
   document_count?: number;
   connector_app_id?: string;
   ranker_app_id?: string;
@@ -77,10 +83,16 @@ export interface Corpus {
   [key: string]: unknown;
 }
 
+/** Corpus lifecycle status. Other strings are allowed for forward compatibility. */
+export type CorpusStatus = "creating" | "active" | "deleting" | (string & {});
+
 export interface ListCorporaOptions extends RequestOptions {
+  /** Max corpora to return (1-100). Without it, all corpora are returned. */
   limit?: number;
+  /** Corpora to skip (>= 0). */
   offset?: number;
-  status?: "active" | "building" | "error";
+  /** Return only corpora with this exact status. */
+  status?: CorpusStatus;
 }
 
 export interface CreateCorpusParams extends RequestOptions {

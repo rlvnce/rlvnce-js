@@ -131,3 +131,42 @@ describe("updateCorpus", () => {
     await expect(client.updateCorpus("c1", {})).rejects.toThrow("No fields provided");
   });
 });
+
+describe("listCorpora", () => {
+  it("sends limit, offset and status and returns the plain array", async () => {
+    const fetch = mockFetchSequence([
+      { body: [{ id: "c1", name: "One", status: "active", ownership: "owned" }] },
+    ]);
+    const client = createClient(fetch);
+    const corpora = await client.listCorpora({ limit: 10, offset: 20, status: "active" });
+
+    expect(Array.isArray(corpora)).toBe(true);
+    expect(corpora[0].id).toBe("c1");
+    const parsed = new URL(fetch.mock.calls[0][0]);
+    expect(parsed.pathname).toBe("/v1/corpora");
+    expect(parsed.searchParams.get("limit")).toBe("10");
+    expect(parsed.searchParams.get("offset")).toBe("20");
+    expect(parsed.searchParams.get("status")).toBe("active");
+  });
+
+  it("sends no paging params when none are given", async () => {
+    const fetch = mockFetchSequence([{ body: [] }]);
+    const client = createClient(fetch);
+    await client.listCorpora();
+    expect(new URL(fetch.mock.calls[0][0]).search).toBe("");
+  });
+
+  it("passes the abort signal through", async () => {
+    const fetch = vi.fn().mockImplementation((_url: string, init: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }),
+    );
+    const client = createClient(fetch);
+    const controller = new AbortController();
+    const promise = client.listCorpora({ signal: controller.signal });
+    setTimeout(() => controller.abort(), 5);
+    await expect(promise).rejects.toThrow("Aborted");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
