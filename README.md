@@ -451,7 +451,7 @@ Crawl history. Use `listAllCrawls()` for auto-pagination.
 
 #### `listCrawlResults(corpusId, jobId, options?)`
 
-Per-URL crawl results. Use `listAllCrawlResults()` for auto-pagination.
+**Deprecated.** The server removed per-URL crawl results and answers `410 Gone`. Use the job counters from `getCrawlStatus()` and `listCrawlErrors()` instead. `listAllCrawlResults()` is deprecated for the same reason.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -604,15 +604,27 @@ Every paginated endpoint has two variants:
 
 ```typescript
 // Single page — you manage pagination
-const page = await client.listCorpora({ limit: 20, offset: 0 });
+const page = await client.listCrawls(corpusId, { limit: 20, offset: 0 });
+console.log(page.jobs, page.total);
 
 // Auto-iterate all pages — async generator
-for await (const corpus of client.listAllCorpora({ limit: 50 })) {
-  console.log(corpus.name);
+for await (const job of client.listAllCrawls(corpusId)) {
+  console.log(job.id, job.status);
 }
 ```
 
-Offset-based endpoints (corpora, crawls, catalog, apps) use `limit`/`offset`. Cursor-based endpoints (documents, changes, crawl results/errors, source URLs) use `limit`/`cursor`.
+| Helper | Reads | Pages by |
+|---|---|---|
+| `listAllCorpora` | plain array | one request (the endpoint returns every corpus) |
+| `listAllCrawls` | `jobs` | `limit`/`offset` until `total` |
+| `listAllCatalog` | `entries` | `limit`/`offset` until `total` |
+| `listAllApps` | `apps` | `limit`/`offset` until `total` |
+| `listAllDocuments` | `documents` | `cursor` while `has_more` |
+| `listAllChanges` | `changes` | `cursor` while `has_more` |
+| `listAllSourceUrls` | `urls` | `cursor` while `has_more` |
+| `listAllCrawlErrors` | `errors` | `next_cursor` until `null` |
+
+`paginateOffset(fn, options, itemsKey)` and `paginateCursor(fn, options, itemsKey, cursorKey)` are exported for custom use; both accept a page that is a plain array.
 
 ## Error Handling
 

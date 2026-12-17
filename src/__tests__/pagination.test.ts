@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { paginateOffset, paginateCursor } from "../pagination.js";
 
 describe("paginateOffset", () => {
@@ -69,12 +69,56 @@ describe("paginateCursor", () => {
     expect(items).toEqual([{ id: 1 }]);
   });
 
-  it("stops on empty items", async () => {
-    const fn = async () => ({ items: [], cursor: "next" });
+  it("stops when the server repeats a cursor", async () => {
+    const fn = vi.fn(async () => ({ items: [], cursor: "next" }));
     const items: unknown[] = [];
     for await (const item of paginateCursor(fn)) {
       items.push(item);
     }
     expect(items).toEqual([]);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it("goes on past an empty page that has a next cursor (filtered feeds)", async () => {
+    const fn = async (opts: { cursor?: string }) => {
+      if (!opts.cursor) return { items: [], cursor: "p2", has_more: true };
+      return { items: [{ id: 1 }], has_more: false };
+    };
+    const items: unknown[] = [];
+    for await (const item of paginateCursor(fn)) items.push(item);
+    expect(items).toEqual([{ id: 1 }]);
+  });
+
+  it("stops when has_more is false even if a cursor is present", async () => {
+    const fn = vi.fn(async () => ({ items: [{ id: 1 }], cursor: "x", has_more: false }));
+    const items: unknown[] = [];
+    for await (const item of paginateCursor(fn)) items.push(item);
+    expect(items).toEqual([{ id: 1 }]);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a custom cursor key", async () => {
+    const fn = async (opts: { cursor?: string }) =>
+      opts.cursor ? { errors: [{ id: 2 }], next_cursor: null } : { errors: [{ id: 1 }], next_cursor: "n" };
+    const items: unknown[] = [];
+    for await (const item of paginateCursor(fn, undefined, "errors", "next_cursor")) items.push(item);
+    expect(items).toEqual([{ id: 1 }, { id: 2 }]);
+  });
+});
+
+describe("paginateOffset with real shapes", () => {
+  it("reads a plain array page", async () => {
+    const fn = async (opts: { offset?: number }) => ((opts.offset ?? 0) === 0 ? [{ id: 1 }, { id: 2 }] : [{ id: 3 }]);
+    const items: unknown[] = [];
+    for await (const item of paginateOffset(fn, { limit: 2 })) items.push(item);
+    expect(items).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+  });
+
+  it("stops after one page when the server ignores limit (longer page, no total)", async () => {
+    const fn = vi.fn(async () => [{ id: 1 }, { id: 2 }, { id: 3 }]);
+    const items: unknown[] = [];
+    for await (const item of paginateOffset(fn, { limit: 2 })) items.push(item);
+    expect(items).toHaveLength(3);
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 });

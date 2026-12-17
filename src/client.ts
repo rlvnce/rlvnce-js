@@ -384,6 +384,7 @@ export class RlvnceClient {
     yield* paginateCursor<DocumentSummary>(
       (opts) => searchMethods.listDocuments(this.http, corpusId, opts),
       options,
+      "documents",
     );
   }
 
@@ -417,6 +418,7 @@ export class RlvnceClient {
     yield* paginateCursor<Change>(
       (opts) => searchMethods.listChanges(this.http, corpusId, opts),
       options,
+      "changes",
     );
   }
 
@@ -427,12 +429,18 @@ export class RlvnceClient {
     return corporaMethods.listCorpora(this.http, options);
   }
 
-  /** Auto-paginate all corpora. */
+  /** List every corpus (one request; the endpoint returns them all). */
   async *listAllCorpora(options?: Omit<ListCorporaOptions, "offset">): AsyncGenerator<Corpus> {
-    yield* paginateOffset<Corpus>(
-      (opts) => corporaMethods.listCorpora(this.http, opts),
-      options,
-    );
+    // GET /v1/corpora without limit/offset returns every corpus as one array,
+    // so one request is enough (`limit` is not needed as a page size here).
+    const page = await corporaMethods.listCorpora(this.http, {
+      status: options?.status,
+      signal: options?.signal,
+    });
+    const items = (Array.isArray(page) ? page : []) as Corpus[];
+    for (const item of items) {
+      yield item;
+    }
   }
 
   /** Get full corpus detail including sources and policy. */
@@ -497,6 +505,7 @@ export class RlvnceClient {
     yield* paginateCursor<SourceUrl>(
       (opts) => sourcesMethods.listSourceUrls(this.http, corpusId, sourceId, opts),
       options,
+      "urls",
     );
   }
 
@@ -537,15 +546,24 @@ export class RlvnceClient {
     yield* paginateOffset<CrawlJob>(
       (opts) => crawlsMethods.listCrawls(this.http, corpusId, opts),
       options,
+      "jobs",
     );
   }
 
-  /** List per-URL crawl results (single page). */
+  /**
+   * List per-URL crawl results (single page).
+   * @deprecated The server removed this endpoint: it answers 410 Gone. Use the
+   * job counters from `getCrawlStatus` and `listCrawlErrors` instead.
+   */
   async listCrawlResults(corpusId: string, jobId: string, options?: ListCrawlResultsOptions): Promise<Record<string, unknown>> {
     return crawlsMethods.listCrawlResults(this.http, corpusId, jobId, options);
   }
 
-  /** Auto-paginate all crawl results. */
+  /**
+   * Auto-paginate all crawl results.
+   * @deprecated The server removed this endpoint: it answers 410 Gone. Use the
+   * job counters from `getCrawlStatus` and `listAllCrawlErrors` instead.
+   */
   async *listAllCrawlResults(corpusId: string, jobId: string, options?: Omit<ListCrawlResultsOptions, "cursor">): AsyncGenerator<CrawlResult> {
     yield* paginateCursor<CrawlResult>(
       (opts) => crawlsMethods.listCrawlResults(this.http, corpusId, jobId, opts),
@@ -563,6 +581,8 @@ export class RlvnceClient {
     yield* paginateCursor<CrawlError>(
       (opts) => crawlsMethods.listCrawlErrors(this.http, corpusId, jobId, opts),
       options,
+      "errors",
+      "next_cursor",
     );
   }
 
@@ -602,6 +622,7 @@ export class RlvnceClient {
     yield* paginateOffset<CatalogEntry>(
       (opts) => catalogMethods.listCatalog(this.http, opts),
       options,
+      "entries",
     );
   }
 
@@ -627,6 +648,7 @@ export class RlvnceClient {
     yield* paginateOffset<App>(
       (opts) => appsMethods.listApps(this.http, opts),
       options,
+      "apps",
     );
   }
 
