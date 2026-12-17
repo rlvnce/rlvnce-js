@@ -551,3 +551,21 @@ export interface Limits {
   included_searches?: number;
   [key: string]: unknown;
 }
+
+// ---------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------
+
+export interface SendMessageParams extends RequestOptions {
+  /** 1-200 characters. */
+  subject: string;
+  /** 1-5000 characters. */
+  message: string;
+}
+
+/** Response of POST /v1/messages (201). */
+export interface SendMessageResult {
+  id: string;
+  subject: string;
+  created_at: string;
+}

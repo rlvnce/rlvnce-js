@@ -600,6 +600,19 @@ Plan limits and remaining quota.
 
 **Returns:** `Limits` — `{ tier?, max_corpora?, included_searches? }`
 
+### Messages
+
+#### `sendMessage({ subject, message })`
+
+Send a message to the RLVNCE team: feedback, a question, a problem. The API caps messages per day and answers 429 past the cap.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `subject` | `string` | 1-200 characters |
+| `message` | `string` | 1-5000 characters |
+
+**Returns:** `SendMessageResult` — `{ id, subject, created_at }`
+
 ---
 
 ### Crawl Policy

@@ -29,6 +29,8 @@ import type {
   ListAppsOptions, App,
   // Usage
   GetUsageOptions, Usage, Limits,
+  // Messages
+  SendMessageParams, SendMessageResult,
 } from "./types.js";
 
 // Method implementations
@@ -41,6 +43,7 @@ import * as subscriptionsMethods from "./methods/subscriptions.js";
 import * as catalogMethods from "./methods/catalog.js";
 import * as appsMethods from "./methods/apps.js";
 import * as usageMethods from "./methods/usage.js";
+import * as messagesMethods from "./methods/messages.js";
 
 // ---------------------------------------------------------------------------
 // Internal HTTP transport — not exported
@@ -681,5 +684,16 @@ export class RlvnceClient {
   /** Get plan limits and remaining quota. */
   async getLimits(): Promise<Limits> {
     return usageMethods.getLimits(this.http);
+  }
+
+  // ---- Messages ----
+
+  /**
+   * Send a message to the RLVNCE team (feedback, a question, a problem).
+   * Subject 1-200 characters, message 1-5000. The API caps messages per day
+   * and answers 429 past the cap.
+   */
+  async sendMessage(params: SendMessageParams): Promise<SendMessageResult> {
+    return messagesMethods.sendMessage(this.http, params);
   }
 }
