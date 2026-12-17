@@ -5,6 +5,7 @@ import type {
   SubscriptionList,
   ListSubscriptionsOptions,
 } from "../types.js";
+import { apiPath } from "../path.js";
 
 export async function createSubscription(
   http: HttpTransport,
@@ -18,7 +19,7 @@ export async function createSubscription(
   };
   if (params.batch_size !== undefined) body.batch_size = params.batch_size;
   if (params.batch_interval_seconds !== undefined) body.batch_interval_seconds = params.batch_interval_seconds;
-  return http.post<Subscription>(`/v1/corpora/${corpusId}/subscriptions`, body, { signal: params.signal });
+  return http.post<Subscription>(apiPath`/v1/corpora/${corpusId}/subscriptions`, body, { signal: params.signal });
 }
 
 export async function listSubscriptions(
@@ -28,5 +29,5 @@ export async function listSubscriptions(
 ): Promise<SubscriptionList> {
   const params: Record<string, string | undefined> = {};
   if (options?.status) params.status = options.status;
-  return http.get<SubscriptionList>(`/v1/corpora/${corpusId}/subscriptions`, params, options);
+  return http.get<SubscriptionList>(apiPath`/v1/corpora/${corpusId}/subscriptions`, params, options);
 }

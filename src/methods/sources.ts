@@ -9,6 +9,7 @@ import type {
   UpdateSourceParams,
   RequestOptions,
 } from "../types.js";
+import { apiPath } from "../path.js";
 
 /** Body for POST .../sources: the API requires source_config with the connector's url field. */
 export function sourcePayload(source: SourceInput): { url: string; source_config: Record<string, unknown> } {
@@ -25,7 +26,7 @@ export async function addSources(
   for (const source of sources) {
     const payload = sourcePayload(source);
     try {
-      const created = await http.post(`/v1/corpora/${corpusId}/sources`, payload, options);
+      const created = await http.post(apiPath`/v1/corpora/${corpusId}/sources`, payload, options);
       results.push({ url: source.url, source: created });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -41,7 +42,7 @@ export async function removeSource(
   sourceId: string,
   options?: RequestOptions,
 ): Promise<void> {
-  await http.delete(`/v1/corpora/${corpusId}/sources/${sourceId}`, options);
+  await http.delete(apiPath`/v1/corpora/${corpusId}/sources/${sourceId}`, options);
 }
 
 export async function listSources(
@@ -49,7 +50,7 @@ export async function listSources(
   corpusId: string,
   options?: RequestOptions,
 ): Promise<Source[]> {
-  const resp = await http.get<Source[] | SourcesListResponse>(`/v1/corpora/${corpusId}/sources`, undefined, options);
+  const resp = await http.get<Source[] | SourcesListResponse>(apiPath`/v1/corpora/${corpusId}/sources`, undefined, options);
   if (Array.isArray(resp)) return resp;
   return resp?.sources ?? [];
 }
@@ -60,7 +61,7 @@ export async function getSourceStats(
   sourceId: string,
   options?: RequestOptions,
 ): Promise<SourceStats> {
-  return http.get<SourceStats>(`/v1/corpora/${corpusId}/sources/${sourceId}`, undefined, options);
+  return http.get<SourceStats>(apiPath`/v1/corpora/${corpusId}/sources/${sourceId}`, undefined, options);
 }
 
 export async function listSourceUrls(
@@ -72,7 +73,7 @@ export async function listSourceUrls(
   const params: Record<string, string | undefined> = {};
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.cursor) params.cursor = options.cursor;
-  return http.get<SourceUrlsPage>(`/v1/corpora/${corpusId}/sources/${sourceId}/urls`, params, options);
+  return http.get<SourceUrlsPage>(apiPath`/v1/corpora/${corpusId}/sources/${sourceId}/urls`, params, options);
 }
 
 export async function resetSource(
@@ -82,7 +83,7 @@ export async function resetSource(
   options?: RequestOptions,
 ): Promise<SourceStats> {
   // Reset sets the failure counters to zero: safe to repeat.
-  return http.post<SourceStats>(`/v1/corpora/${corpusId}/sources/${sourceId}/reset`, undefined, {
+  return http.post<SourceStats>(apiPath`/v1/corpora/${corpusId}/sources/${sourceId}/reset`, undefined, {
     signal: options?.signal,
     idempotent: true,
   });
@@ -112,7 +113,7 @@ export async function updateSource(
   update: UpdateSourceParams | Record<string, unknown>,
   options?: RequestOptions,
 ): Promise<Source> {
-  const path = `/v1/corpora/${corpusId}/sources/${sourceId}`;
+  const path = apiPath`/v1/corpora/${corpusId}/sources/${sourceId}`;
   const params: UpdateSourceParams = isUpdateSourceParams(update)
     ? update
     : { source_config: update }; // 1.1 form: a bare source_config

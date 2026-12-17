@@ -16,6 +16,7 @@ import type {
   Source,
 } from "../types.js";
 import { listSources, sourcePayload } from "./sources.js";
+import { apiPath } from "../path.js";
 
 export async function listCorpora(
   http: HttpTransport,
@@ -33,8 +34,8 @@ export async function getCorpus(
   corpusId: string,
 ): Promise<CorpusDetail> {
   const [corpus, policy, sources] = await Promise.all([
-    http.get<Corpus>(`/v1/corpora/${corpusId}`),
-    http.get<Policy>(`/v1/corpora/${corpusId}/policy`).catch(() => null),
+    http.get<Corpus>(apiPath`/v1/corpora/${corpusId}`),
+    http.get<Policy>(apiPath`/v1/corpora/${corpusId}/policy`).catch(() => null),
     listSources(http, corpusId).catch(() => null),
   ]);
   return { ...corpus, policy, sources };
@@ -63,7 +64,7 @@ export async function createCorpus(
     const sourceResults: CreateCorpusResult["sources"] = [];
     for (const source of params.sources) {
       try {
-        const created = await http.post(`/v1/corpora/${corpusId}/sources`, sourcePayload(source), signal);
+        const created = await http.post(apiPath`/v1/corpora/${corpusId}/sources`, sourcePayload(source), signal);
         sourceResults.push({ url: source.url, source: created });
       } catch (err) {
         const e = err instanceof Error ? err : new Error(String(err));
@@ -80,7 +81,7 @@ export async function createCorpus(
       const policyBody: Record<string, unknown> = {};
       if (params.crawl_policy) policyBody.crawl = params.crawl_policy;
       if (params.search_policy) policyBody.search = params.search_policy;
-      result.policy = await http.patch<Policy>(`/v1/corpora/${corpusId}/policy`, policyBody, signal);
+      result.policy = await http.patch<Policy>(apiPath`/v1/corpora/${corpusId}/policy`, policyBody, signal);
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       errors.push({ step: "set policy", error: e });
@@ -119,7 +120,7 @@ export async function updateCorpus(
       const body: Record<string, unknown> = {};
       if (params.name !== undefined) body.name = params.name;
       if (params.description !== undefined) body.description = params.description;
-      result.corpus = await http.patch<Corpus>(`/v1/corpora/${corpusId}`, body, signal);
+      result.corpus = await http.patch<Corpus>(apiPath`/v1/corpora/${corpusId}`, body, signal);
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       errors.push({ step: "update metadata", error: e });
@@ -128,14 +129,14 @@ export async function updateCorpus(
 
   if (hasPolicy) {
     try {
-      const current = await http.get<Policy>(`/v1/corpora/${corpusId}/policy`, undefined, signal);
+      const current = await http.get<Policy>(apiPath`/v1/corpora/${corpusId}/policy`, undefined, signal);
       const currentCrawl = (current.crawl ?? {}) as Record<string, unknown>;
       const currentSearch = (current.search ?? {}) as Record<string, unknown>;
       const merged: Record<string, unknown> = {
         crawl: params.crawl_policy ? { ...currentCrawl, ...params.crawl_policy } : currentCrawl,
         search: params.search_policy ? { ...currentSearch, ...params.search_policy } : currentSearch,
       };
-      result.policy = await http.patch<Policy>(`/v1/corpora/${corpusId}/policy`, merged, signal);
+      result.policy = await http.patch<Policy>(apiPath`/v1/corpora/${corpusId}/policy`, merged, signal);
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       errors.push({ step: "update policy", error: e });
@@ -158,13 +159,13 @@ export async function deleteCorpus(
   corpusId: string,
   corpusName: string,
 ): Promise<DeleteCorpusResult> {
-  const corpus = await http.get<Corpus>(`/v1/corpora/${corpusId}`);
+  const corpus = await http.get<Corpus>(apiPath`/v1/corpora/${corpusId}`);
   if (corpus.name !== corpusName) {
     throw new Error(
       `Corpus name mismatch. Expected "${corpusName}" but corpus ${corpusId} is named "${corpus.name}". This safety check prevents deleting the wrong corpus.`,
     );
   }
-  await http.delete(`/v1/corpora/${corpusId}`);
+  await http.delete(apiPath`/v1/corpora/${corpusId}`);
   return { deleted: true, corpus_id: corpusId, corpus_name: corpusName };
 }
 
@@ -177,13 +178,13 @@ export async function cloneCorpus(
   const signal = { signal: params.signal };
 
   // Step 1: Get source corpus
-  const sourceCorpus = await http.get<Corpus>(`/v1/corpora/${sourceCorpusId}`, undefined, signal);
+  const sourceCorpus = await http.get<Corpus>(apiPath`/v1/corpora/${sourceCorpusId}`, undefined, signal);
 
   // Step 2: Get sources and policy in parallel. The policy is always read:
   // its search.ranker_app_id is needed to create the clone.
   const [sources, fetchedPolicy] = await Promise.all([
     listSources(http, sourceCorpusId, signal),
-    http.get<Policy>(`/v1/corpora/${sourceCorpusId}/policy`, undefined, signal).catch(() => null),
+    http.get<Policy>(apiPath`/v1/corpora/${sourceCorpusId}/policy`, undefined, signal).catch(() => null),
   ]);
   const sourcePolicy = params.copy_policy !== false ? fetchedPolicy : null;
   let allSources: Source[] = sources;
@@ -235,7 +236,7 @@ export async function cloneCorpus(
       if (source.config_override_enabled !== undefined) body.config_override_enabled = source.config_override_enabled;
       if (source.connector_config_override) body.connector_config_override = source.connector_config_override;
       if (source.crawl_defense_override) body.crawl_defense_override = source.crawl_defense_override;
-      const created = await http.post(`/v1/corpora/${newCorpus.id}/sources`, body, signal);
+      const created = await http.post(apiPath`/v1/corpora/${newCorpus.id}/sources`, body, signal);
       result.sources.push({ url: source.url, source: created });
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
@@ -257,7 +258,7 @@ export async function cloneCorpus(
         policyBody.search = search;
       }
       if (Object.keys(policyBody).length > 0) {
-        result.policy = await http.patch<Policy>(`/v1/corpora/${newCorpus.id}/policy`, policyBody, signal);
+        result.policy = await http.patch<Policy>(apiPath`/v1/corpora/${newCorpus.id}/policy`, policyBody, signal);
       }
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
@@ -280,5 +281,5 @@ export async function getCorpusMetrics(
   http: HttpTransport,
   corpusId: string,
 ): Promise<CorpusMetrics> {
-  return http.get<CorpusMetrics>(`/v1/corpora/${corpusId}/metrics`);
+  return http.get<CorpusMetrics>(apiPath`/v1/corpora/${corpusId}/metrics`);
 }

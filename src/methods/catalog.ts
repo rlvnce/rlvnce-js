@@ -1,5 +1,6 @@
 import type { HttpTransport } from "../client.js";
 import type { ListCatalogOptions, CatalogPage, RequestOptions } from "../types.js";
+import { apiPath } from "../path.js";
 
 export async function listCatalog(
   http: HttpTransport,
@@ -19,7 +20,7 @@ export async function subscribeCorpus(
   options?: RequestOptions,
 ): Promise<Record<string, unknown>> {
   // Subscribing twice keeps one subscription (server side ON CONFLICT DO NOTHING).
-  return http.post<Record<string, unknown>>(`/v1/corpora/${corpusId}/subscribe`, undefined, {
+  return http.post<Record<string, unknown>>(apiPath`/v1/corpora/${corpusId}/subscribe`, undefined, {
     signal: options?.signal,
     idempotent: true,
   });
@@ -30,5 +31,5 @@ export async function unsubscribeCorpus(
   corpusId: string,
   options?: RequestOptions,
 ): Promise<void> {
-  await http.delete(`/v1/corpora/${corpusId}/subscribe`, options);
+  await http.delete(apiPath`/v1/corpora/${corpusId}/subscribe`, options);
 }
