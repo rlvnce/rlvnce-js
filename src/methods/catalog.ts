@@ -1,16 +1,16 @@
 import type { HttpTransport } from "../client.js";
-import type { ListCatalogOptions, RequestOptions } from "../types.js";
+import type { ListCatalogOptions, CatalogPage, RequestOptions } from "../types.js";
 
 export async function listCatalog(
   http: HttpTransport,
   options?: ListCatalogOptions,
-): Promise<Record<string, unknown>> {
+): Promise<CatalogPage> {
   const params: Record<string, string | undefined> = {};
   if (options?.category) params.category = options.category;
   if (options?.search) params.search = options.search;
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.offset !== undefined) params.offset = String(options.offset);
-  return http.get<Record<string, unknown>>("/v1/catalog", params, options);
+  return http.get<CatalogPage>("/v1/catalog", params, options);
 }
 
 export async function subscribeCorpus(

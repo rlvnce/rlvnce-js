@@ -11,24 +11,24 @@ import type {
   // Search & Documents
   SearchOptions, SearchResponse, Document, DocumentSummary,
   ListDocumentsOptions, ListDocumentVersionsOptions, SampleDocumentsOptions,
-  ListChangesOptions, Change,
+  ListChangesOptions, Change, DocumentsPage, ChangesPage,
   // Sources
   SourceInput, Source, SourceStats, UpdateSourceParams,
   ListSourceUrlsOptions, SourceUrl, SourceUrlsPage,
   // Crawls
   TriggerCrawlOptions, CrawlJob, ListCrawlsOptions,
   ListCrawlResultsOptions, CrawlResult,
-  ListCrawlErrorsOptions, CrawlError, CrawlSchedule,
+  ListCrawlErrorsOptions, CrawlError, CrawlSchedule, CrawlJobsPage, CrawlErrorsPage,
   // Policies
   SearchPolicy, Policy,
   // Subscriptions
   CreateSubscriptionParams, Subscription, SubscriptionList, ListSubscriptionsOptions,
   // Catalog
-  ListCatalogOptions, CatalogEntry,
+  ListCatalogOptions, CatalogEntry, CatalogPage,
   // Apps
-  ListAppsOptions, App,
+  ListAppsOptions, App, AppsPage,
   // Usage
-  GetUsageOptions, Usage, Limits,
+  GetUsageOptions, UsageCounter, Limits,
   // Messages
   SendMessageParams, SendMessageResult,
 } from "./types.js";
@@ -378,7 +378,7 @@ export class RlvnceClient {
   }
 
   /** List documents in a corpus with optional filtering (single page). */
-  async listDocuments(corpusId: string, options?: ListDocumentsOptions): Promise<Record<string, unknown>> {
+  async listDocuments(corpusId: string, options?: ListDocumentsOptions): Promise<DocumentsPage> {
     return searchMethods.listDocuments(this.http, corpusId, options);
   }
 
@@ -412,7 +412,7 @@ export class RlvnceClient {
   }
 
   /** List document changes since a timestamp (single page). */
-  async listChanges(corpusId: string, options?: ListChangesOptions): Promise<Record<string, unknown>> {
+  async listChanges(corpusId: string, options?: ListChangesOptions): Promise<ChangesPage> {
     return searchMethods.listChanges(this.http, corpusId, options);
   }
 
@@ -554,7 +554,7 @@ export class RlvnceClient {
   }
 
   /** List crawl history for a corpus (single page). */
-  async listCrawls(corpusId: string, options?: ListCrawlsOptions): Promise<Record<string, unknown>> {
+  async listCrawls(corpusId: string, options?: ListCrawlsOptions): Promise<CrawlJobsPage> {
     return crawlsMethods.listCrawls(this.http, corpusId, options);
   }
 
@@ -589,7 +589,7 @@ export class RlvnceClient {
   }
 
   /** List crawl errors (single page). */
-  async listCrawlErrors(corpusId: string, jobId: string, options?: ListCrawlErrorsOptions): Promise<Record<string, unknown>> {
+  async listCrawlErrors(corpusId: string, jobId: string, options?: ListCrawlErrorsOptions): Promise<CrawlErrorsPage> {
     return crawlsMethods.listCrawlErrors(this.http, corpusId, jobId, options);
   }
 
@@ -630,7 +630,7 @@ export class RlvnceClient {
   // ---- Catalog ----
 
   /** Browse the published corpus catalog. */
-  async listCatalog(options?: ListCatalogOptions): Promise<Record<string, unknown>> {
+  async listCatalog(options?: ListCatalogOptions): Promise<CatalogPage> {
     return catalogMethods.listCatalog(this.http, options);
   }
 
@@ -656,7 +656,7 @@ export class RlvnceClient {
   // ---- Apps ----
 
   /** List available connector/ranker apps. */
-  async listApps(options?: ListAppsOptions): Promise<Record<string, unknown>> {
+  async listApps(options?: ListAppsOptions): Promise<AppsPage> {
     return appsMethods.listApps(this.http, options);
   }
 
@@ -677,7 +677,7 @@ export class RlvnceClient {
   // ---- Usage ----
 
   /** Get current metered usage counters. */
-  async getUsage(options?: GetUsageOptions): Promise<Usage> {
+  async getUsage(options?: GetUsageOptions): Promise<UsageCounter[]> {
     return usageMethods.getUsage(this.http, options);
   }
 

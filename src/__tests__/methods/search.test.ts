@@ -93,17 +93,27 @@ describe("sampleDocuments", () => {
 });
 
 describe("listChanges", () => {
-  it("passes since and types as query params", async () => {
-    const fetch = mockFetch({ items: [], cursor: null });
+  it("passes since and event_types as query params", async () => {
+    const fetch = mockFetch({ changes: [], has_more: false });
     const client = createClient(fetch);
     await client.listChanges("corpus-1", {
       since: "2026-01-01T00:00:00Z",
-      types: "created,updated",
+      event_types: "created,updated",
     });
 
     const [url] = fetch.mock.calls[0];
     const parsed = new URL(url);
     expect(parsed.searchParams.get("since")).toBe("2026-01-01T00:00:00Z");
-    expect(parsed.searchParams.get("types")).toBe("created,updated");
+    expect(parsed.searchParams.get("event_types")).toBe("created,updated");
+  });
+
+  it("sends the old `types` option as event_types (the name the API reads)", async () => {
+    const fetch = mockFetch({ changes: [], has_more: false });
+    const client = createClient(fetch);
+    await client.listChanges("corpus-1", { types: "deleted" });
+
+    const parsed = new URL(fetch.mock.calls[0][0]);
+    expect(parsed.searchParams.get("event_types")).toBe("deleted");
+    expect(parsed.searchParams.has("types")).toBe(false);
   });
 });

@@ -6,6 +6,8 @@ import type {
   ListCrawlResultsOptions,
   ListCrawlErrorsOptions,
   CrawlSchedule,
+  CrawlJobsPage,
+  CrawlErrorsPage,
   RequestOptions,
 } from "../types.js";
 import { listSources } from "./sources.js";
@@ -59,13 +61,14 @@ export async function listCrawls(
   http: HttpTransport,
   corpusId: string,
   options?: ListCrawlsOptions,
-): Promise<Record<string, unknown>> {
+): Promise<CrawlJobsPage> {
   const params: Record<string, string | undefined> = {};
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.offset !== undefined) params.offset = String(options.offset);
-  return http.get<Record<string, unknown>>(`/v1/corpora/${corpusId}/crawls`, params, options);
+  return http.get<CrawlJobsPage>(`/v1/corpora/${corpusId}/crawls`, params, options);
 }
 
+/** @deprecated The API answers 410 Gone. */
 export async function listCrawlResults(
   http: HttpTransport,
   corpusId: string,
@@ -84,11 +87,11 @@ export async function listCrawlErrors(
   corpusId: string,
   jobId: string,
   options?: ListCrawlErrorsOptions,
-): Promise<Record<string, unknown>> {
+): Promise<CrawlErrorsPage> {
   const params: Record<string, string | undefined> = {};
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.cursor) params.cursor = options.cursor;
-  return http.get<Record<string, unknown>>(`/v1/corpora/${corpusId}/crawls/${jobId}/errors`, params, options);
+  return http.get<CrawlErrorsPage>(`/v1/corpora/${corpusId}/crawls/${jobId}/errors`, params, options);
 }
 
 export async function getCrawlSchedule(

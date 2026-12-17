@@ -324,18 +324,29 @@ export interface AttributeBoost {
 
 export interface SearchResponse {
   results: SearchResult[];
+  /** Number of matching documents. */
+  total_count: number;
+  query_time_ms: number;
+  timing?: { plan_ms: number; retrieve_ms: number; rank_ms: number; snippet_ms: number };
+  /** @deprecated Not returned by the API; use `total_count`. */
   total?: number;
+  /** @deprecated Not returned by the API; use `query_time_ms`. */
   query_ms?: number;
   [key: string]: unknown;
 }
 
 export interface SearchResult {
-  document_id?: string;
-  doc_id?: string;
+  doc_id: string;
   url: string;
   title?: string;
   snippet?: string;
   score: number;
+  attributes?: Record<string, unknown> | null;
+  content_type?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  /** @deprecated Not returned by the API; use `doc_id`. */
+  document_id?: string;
   [key: string]: unknown;
 }
 
@@ -363,13 +374,29 @@ export interface DocumentSummary {
 }
 
 export interface ListDocumentsOptions extends RequestOptions {
+  /** @deprecated Ignored by the API. */
   source_id?: string;
+  /** @deprecated Ignored by the API. */
   content_type?: string;
+  /** @deprecated Ignored by the API. */
   url_prefix?: string;
+  /** @deprecated Ignored by the API. */
   indexed_after?: string;
+  /** @deprecated Ignored by the API. */
   indexed_before?: string;
+  /** 1-200, default 50. */
   limit?: number;
   cursor?: string;
+}
+
+/** GET /v1/corpora/{id}/documents */
+export interface DocumentsPage {
+  corpus_id: string;
+  documents: DocumentSummary[];
+  returned: number;
+  cursor?: string;
+  has_more: boolean;
+  [key: string]: unknown;
 }
 
 export interface ListDocumentVersionsOptions extends RequestOptions {
@@ -387,16 +414,36 @@ export interface SampleDocumentsOptions extends RequestOptions {
 
 export interface ListChangesOptions extends RequestOptions {
   since?: string;
+  /** Default 50, max 1000. */
   limit?: number;
   cursor?: string;
+  /** Comma-separated event types to keep, e.g. "created,deleted". */
+  event_types?: string;
+  /** @deprecated Use `event_types` (sent as `event_types`). */
   types?: string;
 }
 
 export interface Change {
-  document_id?: string;
+  event_id: string;
+  corpus_id: string;
+  document_id: string;
+  /** "created", "updated" or "deleted". */
+  event_type: string;
   url?: string;
+  title?: string;
+  occurred_at: string;
+  /** @deprecated Not returned by the API; use `event_type`. */
   type?: string;
+  /** @deprecated Not returned by the API; use `occurred_at`. */
   timestamp?: string;
+  [key: string]: unknown;
+}
+
+/** GET /v1/corpora/{id}/changes */
+export interface ChangesPage {
+  changes: Change[];
+  cursor?: string;
+  has_more: boolean;
   [key: string]: unknown;
 }
 
@@ -412,18 +459,35 @@ export interface TriggerCrawlOptions extends RequestOptions {
 
 export interface CrawlJob {
   id: string;
+  corpus_id?: string;
   status: string;
-  trigger_type?: string;
+  /** What started the job (e.g. "manual", "scheduled"). */
+  trigger?: string;
   pages_discovered?: number;
   pages_crawled?: number;
   pages_failed?: number;
   pages_unchanged?: number;
+  started_at?: string;
+  completed_at?: string;
   created_at?: string;
+  force_recrawl?: boolean;
+  source_id?: string;
+  /** @deprecated Not returned by the API; use `trigger`. */
+  trigger_type?: string;
+  /** @deprecated Not returned by the API. */
   updated_at?: string;
   [key: string]: unknown;
 }
 
+/** GET /v1/corpora/{id}/crawls */
+export interface CrawlJobsPage {
+  jobs: CrawlJob[];
+  total: number;
+  [key: string]: unknown;
+}
+
 export interface ListCrawlsOptions extends RequestOptions {
+  /** Default 20, max 100. */
   limit?: number;
   offset?: number;
 }
@@ -442,8 +506,18 @@ export interface CrawlResult {
 }
 
 export interface ListCrawlErrorsOptions extends RequestOptions {
+  /** Default 100, max 500. */
   limit?: number;
+  /** The `next_cursor` of the previous page. */
   cursor?: string;
+}
+
+/** GET /v1/corpora/{id}/crawls/{jobId}/errors */
+export interface CrawlErrorsPage {
+  errors: CrawlError[];
+  /** null on the last page. */
+  next_cursor: string | null;
+  [key: string]: unknown;
 }
 
 export interface CrawlError {
@@ -455,10 +529,20 @@ export interface CrawlError {
 }
 
 export interface CrawlSchedule {
-  schedule_type?: string;
-  auto_crawl?: boolean;
-  last_crawl_at?: string;
+  corpus_id: string;
+  schedule: string;
+  auto_crawl_active: boolean;
+  last_completed_at?: string;
   next_crawl_at?: string;
+  is_overdue: boolean;
+  crawl_active?: boolean;
+  /** @deprecated Not returned by the API; use `schedule`. */
+  schedule_type?: string;
+  /** @deprecated Not returned by the API; use `auto_crawl_active`. */
+  auto_crawl?: boolean;
+  /** @deprecated Not returned by the API; use `last_completed_at`. */
+  last_crawl_at?: string;
+  /** @deprecated Not returned by the API; use `is_overdue`. */
   overdue?: boolean;
   [key: string]: unknown;
 }
@@ -511,6 +595,13 @@ export interface ListCatalogOptions extends RequestOptions {
   offset?: number;
 }
 
+/** GET /v1/catalog */
+export interface CatalogPage {
+  entries: CatalogEntry[];
+  total: number;
+  [key: string]: unknown;
+}
+
 export interface CatalogEntry {
   id: string;
   title?: string;
@@ -531,6 +622,13 @@ export interface ListAppsOptions extends RequestOptions {
   offset?: number;
 }
 
+/** GET /v1/apps */
+export interface AppsPage {
+  apps: App[];
+  total: number;
+  [key: string]: unknown;
+}
+
 export interface App {
   id: string;
   name: string;
@@ -544,9 +642,28 @@ export interface App {
 // ---------------------------------------------------------------------------
 
 export interface GetUsageOptions extends RequestOptions {
+  /** Billing period, "YYYY-MM". */
   period?: string;
 }
 
+/** One metered counter from GET /v1/usage. */
+export interface UsageCounter {
+  id: string;
+  tenant_id: string;
+  corpus_id?: string;
+  /** "queries", "crawl_pages", "document_fetches", "storage_bytes" or "crawl_bytes". */
+  meter: string;
+  /** "YYYY-MM". */
+  period: string;
+  count: number;
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+/**
+ * @deprecated GET /v1/usage returns `UsageCounter[]`, which `getUsage` now
+ * returns. This object shape was never sent by the API.
+ */
 export interface Usage {
   queries?: number;
   crawl_pages?: number;
@@ -556,9 +673,44 @@ export interface Usage {
   [key: string]: unknown;
 }
 
+/** Current use against a plan limit. `limit` is null when unlimited. */
+export interface LimitUsage {
+  current: number;
+  limit: number | null;
+}
+
+export interface Plan {
+  tier: string;
+  name: string;
+  max_corpora: number | null;
+  max_indexed_docs: number | null;
+  max_storage_gb: number | null;
+  max_api_keys: number | null;
+  included_ingestions: number | null;
+  included_searches: number | null;
+  included_extracts: number | null;
+  base_price: number;
+  overages_enabled: boolean;
+  [key: string]: unknown;
+}
+
+/** GET /v1/limits */
 export interface Limits {
+  plan: Plan;
+  usage: {
+    corpora: LimitUsage;
+    api_keys: LimitUsage;
+    searches_this_month: LimitUsage;
+    ingestions_this_month: LimitUsage;
+    extracts_this_month: LimitUsage;
+    indexed_docs: LimitUsage;
+    [key: string]: LimitUsage;
+  };
+  /** @deprecated Not returned at the top level; use `plan.tier`. */
   tier?: string;
+  /** @deprecated Not returned at the top level; use `plan.max_corpora`. */
   max_corpora?: number;
+  /** @deprecated Not returned at the top level; use `plan.included_searches`. */
   included_searches?: number;
   [key: string]: unknown;
 }

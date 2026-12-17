@@ -198,7 +198,7 @@ Full-text search over a corpus. See [Search](#search) section above for detailed
 | `updated_after` | `string` | ISO 8601 — documents last updated after this time |
 | `updated_before` | `string` | ISO 8601 — documents last updated before this time |
 
-**Returns:** `SearchResponse` — `{ results: SearchResult[], total?, query_ms? }`
+**Returns:** `SearchResponse` — `{ results: SearchResult[], total_count, query_time_ms, timing? }`; each result is `{ doc_id, url, title, snippet, score, attributes?, content_type?, created_at?, updated_at? }`
 
 #### `viewCache(corpusId, documentId)`
 
@@ -227,13 +227,12 @@ Paginated document metadata list (no body content). Use `listAllDocuments()` for
 | Parameter | Type | Description |
 |---|---|---|
 | `corpusId` | `string` | UUID of the corpus |
-| `options.source_id` | `string` | Filter by source UUID (mutually exclusive with `url_prefix`) |
-| `options.content_type` | `string` | Filter by MIME type |
-| `options.url_prefix` | `string` | Filter by URL prefix (mutually exclusive with `source_id`) |
-| `options.indexed_after` | `string` | ISO 8601 — first indexed after |
-| `options.indexed_before` | `string` | ISO 8601 — first indexed before |
 | `options.limit` | `number` | Max documents per page (1-200, default 50) |
 | `options.cursor` | `string` | Pagination cursor from previous response |
+
+**Returns:** `DocumentsPage` — `{ corpus_id, documents: [{ document_id }], returned, cursor?, has_more }`
+
+The filters `source_id`, `content_type`, `url_prefix`, `indexed_after` and `indexed_before` are deprecated: the API ignores them.
 
 #### `listDocumentVersions(corpusId, documentId, options?)`
 
@@ -277,9 +276,11 @@ Change feed since a timestamp with cursor pagination. Use `listAllChanges()` for
 |---|---|---|
 | `corpusId` | `string` | UUID of the corpus |
 | `options.since` | `string` | ISO 8601 — changes after this time |
-| `options.limit` | `number` | Max changes to return (1-100, default 20) |
+| `options.limit` | `number` | Max changes to return (default 50, max 1000) |
 | `options.cursor` | `string` | Pagination cursor from previous response |
-| `options.types` | `string` | Comma-separated change types: `"created"`, `"updated"`, `"deleted"` |
+| `options.event_types` | `string` | Comma-separated: `"created"`, `"updated"`, `"deleted"` (`options.types` still works, deprecated) |
+
+**Returns:** `ChangesPage` — `{ changes: [{ event_id, document_id, event_type, url?, title?, occurred_at }], cursor?, has_more }`
 
 ---
 
@@ -489,7 +490,7 @@ Failed URLs from a crawl job. Use `listAllCrawlErrors()` for auto-pagination.
 
 Get crawl schedule configuration.
 
-**Returns:** `CrawlSchedule` — `{ schedule_type?, auto_crawl?, last_crawl_at?, next_crawl_at?, overdue? }`
+**Returns:** `CrawlSchedule` — `{ corpus_id, schedule, auto_crawl_active, last_completed_at?, next_crawl_at?, is_overdue, crawl_active }`
 
 ---
 
@@ -594,13 +595,13 @@ Current metered usage counters.
 |---|---|---|
 | `options.period` | `string?` | Billing period in `YYYY-MM` format (e.g. `"2026-03"`) |
 
-**Returns:** `Usage` — `{ queries?, crawl_pages?, crawl_bytes?, document_fetches?, storage_bytes? }`
+**Returns:** `UsageCounter[]` — one `{ meter, period, count, corpus_id?, updated_at, ... }` per meter (`queries`, `crawl_pages`, `document_fetches`, `storage_bytes`, `crawl_bytes`) and corpus
 
 #### `getLimits()`
 
 Plan limits and remaining quota.
 
-**Returns:** `Limits` — `{ tier?, max_corpora?, included_searches? }`
+**Returns:** `Limits` — `{ plan: { tier, name, max_corpora, included_searches, ... }, usage: { corpora, api_keys, searches_this_month, ingestions_this_month, extracts_this_month, indexed_docs } }`, each usage entry `{ current, limit }` (`limit` null when unlimited)
 
 ### Messages
 
