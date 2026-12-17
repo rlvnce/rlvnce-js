@@ -476,12 +476,23 @@ export interface CreateSubscriptionParams extends RequestOptions {
 
 export interface Subscription {
   id: string;
+  corpus_id?: string;
+  tenant_id?: string;
   event_types: string[];
   webhook_url: string;
   batch_size?: number;
   batch_interval_seconds?: number;
   status?: string;
+  /** Returned when the subscription is created: keep it to verify webhook signatures. */
   signing_secret?: string;
+  created_at?: string;
+  updated_at?: string;
+  [key: string]: unknown;
+}
+
+/** GET /v1/corpora/{id}/subscriptions */
+export interface SubscriptionList {
+  subscriptions: Subscription[];
   [key: string]: unknown;
 }
 

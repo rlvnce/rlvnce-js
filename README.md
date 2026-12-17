@@ -538,6 +538,8 @@ List webhooks for a corpus.
 |---|---|---|
 | `options.status` | `string?` | Filter: `"active"`, `"paused"`, or `"disabled"` |
 
+**Returns:** `SubscriptionList` — `{ subscriptions: Subscription[] }`
+
 ---
 
 ### Catalog

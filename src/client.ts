@@ -22,7 +22,7 @@ import type {
   // Policies
   SearchPolicy, Policy,
   // Subscriptions
-  CreateSubscriptionParams, Subscription, ListSubscriptionsOptions,
+  CreateSubscriptionParams, Subscription, SubscriptionList, ListSubscriptionsOptions,
   // Catalog
   ListCatalogOptions, CatalogEntry,
   // Apps
@@ -623,7 +623,7 @@ export class RlvnceClient {
   }
 
   /** List active webhooks for a corpus. */
-  async listSubscriptions(corpusId: string, options?: ListSubscriptionsOptions): Promise<Record<string, unknown>> {
+  async listSubscriptions(corpusId: string, options?: ListSubscriptionsOptions): Promise<SubscriptionList> {
     return subscriptionsMethods.listSubscriptions(this.http, corpusId, options);
   }
 
