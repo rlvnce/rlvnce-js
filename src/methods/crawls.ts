@@ -6,9 +6,9 @@ import type {
   ListCrawlResultsOptions,
   ListCrawlErrorsOptions,
   CrawlSchedule,
-  SourcesListResponse,
   RequestOptions,
 } from "../types.js";
+import { listSources } from "./sources.js";
 
 export async function triggerCrawl(
   http: HttpTransport,
@@ -18,8 +18,7 @@ export async function triggerCrawl(
   let resolvedSourceId = options?.source_id;
 
   if (options?.source_url && !resolvedSourceId) {
-    const sourcesResp = await http.get<SourcesListResponse>(`/v1/corpora/${corpusId}/sources`, undefined, options);
-    const sources = sourcesResp.sources ?? [];
+    const sources = await listSources(http, corpusId, { signal: options.signal });
     const match = sources.find((s) => s.url === options.source_url);
     if (!match) {
       throw new Error(`No source found with URL "${options.source_url}" in corpus ${corpusId}`);
