@@ -1,4 +1,5 @@
 import { RlvnceApiError } from "./error.js";
+import { VERSION } from "./version.js";
 import { paginateOffset, paginateCursor } from "./pagination.js";
 import type {
   RlvnceClientOptions, RequestOptions, RequestInfo, ResponseInfo,
@@ -180,7 +181,7 @@ export class HttpTransport {
           apikey: this.apiKey,
           Authorization: `Bearer ${this.apiKey}`,
           "Content-Type": "application/json",
-          "User-Agent": "@rlvnce/client/0.1.0",
+          "User-Agent": `@rlvnce/client/${VERSION}`,
         },
       });
 
