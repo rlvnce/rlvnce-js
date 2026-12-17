@@ -1,5 +1,6 @@
 import type { HttpTransport } from "../client.js";
 import type { ListAppsOptions, App, AppsPage, RequestOptions } from "../types.js";
+import { apiPath } from "../path.js";
 
 export async function listApps(
   http: HttpTransport,
@@ -18,5 +19,5 @@ export async function getApp(
   appId: string,
   options?: RequestOptions,
 ): Promise<App> {
-  return http.get<App>(`/v1/apps/${appId}`, undefined, options);
+  return http.get<App>(apiPath`/v1/apps/${appId}`, undefined, options);
 }

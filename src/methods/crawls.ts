@@ -11,6 +11,7 @@ import type {
   RequestOptions,
 } from "../types.js";
 import { listSources } from "./sources.js";
+import { apiPath } from "../path.js";
 
 export async function triggerCrawl(
   http: HttpTransport,
@@ -33,7 +34,7 @@ export async function triggerCrawl(
   if (resolvedSourceId) body.source_id = resolvedSourceId;
 
   return http.post<CrawlJob>(
-    `/v1/corpora/${corpusId}/crawls`,
+    apiPath`/v1/corpora/${corpusId}/crawls`,
     Object.keys(body).length > 0 ? body : undefined,
     options,
   );
@@ -45,7 +46,7 @@ export async function cancelCrawl(
   jobId: string,
   options?: RequestOptions,
 ): Promise<Record<string, unknown>> {
-  return http.post<Record<string, unknown>>(`/v1/corpora/${corpusId}/crawls/${jobId}/cancel`, undefined, options);
+  return http.post<Record<string, unknown>>(apiPath`/v1/corpora/${corpusId}/crawls/${jobId}/cancel`, undefined, options);
 }
 
 export async function getCrawlStatus(
@@ -54,7 +55,7 @@ export async function getCrawlStatus(
   jobId: string,
   options?: RequestOptions,
 ): Promise<CrawlJob> {
-  return http.get<CrawlJob>(`/v1/corpora/${corpusId}/crawls/${jobId}`, undefined, options);
+  return http.get<CrawlJob>(apiPath`/v1/corpora/${corpusId}/crawls/${jobId}`, undefined, options);
 }
 
 export async function listCrawls(
@@ -65,7 +66,7 @@ export async function listCrawls(
   const params: Record<string, string | undefined> = {};
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.offset !== undefined) params.offset = String(options.offset);
-  return http.get<CrawlJobsPage>(`/v1/corpora/${corpusId}/crawls`, params, options);
+  return http.get<CrawlJobsPage>(apiPath`/v1/corpora/${corpusId}/crawls`, params, options);
 }
 
 /** @deprecated The API answers 410 Gone. */
@@ -79,7 +80,7 @@ export async function listCrawlResults(
   if (options?.status) params.status = options.status;
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.cursor) params.cursor = options.cursor;
-  return http.get<Record<string, unknown>>(`/v1/corpora/${corpusId}/crawls/${jobId}/tasks`, params, options);
+  return http.get<Record<string, unknown>>(apiPath`/v1/corpora/${corpusId}/crawls/${jobId}/tasks`, params, options);
 }
 
 export async function listCrawlErrors(
@@ -91,7 +92,7 @@ export async function listCrawlErrors(
   const params: Record<string, string | undefined> = {};
   if (options?.limit !== undefined) params.limit = String(options.limit);
   if (options?.cursor) params.cursor = options.cursor;
-  return http.get<CrawlErrorsPage>(`/v1/corpora/${corpusId}/crawls/${jobId}/errors`, params, options);
+  return http.get<CrawlErrorsPage>(apiPath`/v1/corpora/${corpusId}/crawls/${jobId}/errors`, params, options);
 }
 
 export async function getCrawlSchedule(
@@ -99,5 +100,5 @@ export async function getCrawlSchedule(
   corpusId: string,
   options?: RequestOptions,
 ): Promise<CrawlSchedule> {
-  return http.get<CrawlSchedule>(`/v1/corpora/${corpusId}/crawls/schedule`, undefined, options);
+  return http.get<CrawlSchedule>(apiPath`/v1/corpora/${corpusId}/crawls/schedule`, undefined, options);
 }

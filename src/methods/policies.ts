@@ -1,5 +1,6 @@
 import type { HttpTransport } from "../client.js";
 import type { SearchPolicy, Policy, RequestOptions } from "../types.js";
+import { apiPath } from "../path.js";
 
 export async function updateSearchPolicy(
   http: HttpTransport,
@@ -14,9 +15,9 @@ export async function updateSearchPolicy(
     );
   }
 
-  const current = await http.get<Policy>(`/v1/corpora/${corpusId}/policy`, undefined, options);
+  const current = await http.get<Policy>(apiPath`/v1/corpora/${corpusId}/policy`, undefined, options);
   const currentSearch = (current.search ?? {}) as Record<string, unknown>;
-  return http.patch<Policy>(`/v1/corpora/${corpusId}/policy`, {
+  return http.patch<Policy>(apiPath`/v1/corpora/${corpusId}/policy`, {
     search: { ...currentSearch, ...policy },
   }, options);
 }
