@@ -74,7 +74,11 @@ export async function resetSource(
   sourceId: string,
   options?: RequestOptions,
 ): Promise<SourceStats> {
-  return http.post<SourceStats>(`/v1/corpora/${corpusId}/sources/${sourceId}/reset`, undefined, options);
+  // Reset sets the failure counters to zero: safe to repeat.
+  return http.post<SourceStats>(`/v1/corpora/${corpusId}/sources/${sourceId}/reset`, undefined, {
+    signal: options?.signal,
+    idempotent: true,
+  });
 }
 
 export async function updateSource(

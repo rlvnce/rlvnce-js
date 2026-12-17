@@ -6,6 +6,8 @@ export class RlvnceApiError extends Error {
   readonly details: unknown;
   /** Server-side trace ID for debugging (if returned by the API). */
   readonly traceId: string | undefined;
+  /** Wait the server asked for in a Retry-After header, in milliseconds (if sent). */
+  readonly retryAfterMs: number | undefined;
 
   constructor(
     status: number,
@@ -14,6 +16,7 @@ export class RlvnceApiError extends Error {
     retryable: boolean,
     details?: unknown,
     traceId?: string,
+    retryAfterMs?: number,
   ) {
     super(message);
     this.name = "RlvnceApiError";
@@ -22,6 +25,7 @@ export class RlvnceApiError extends Error {
     this.retryable = retryable;
     this.details = details;
     this.traceId = traceId;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 

@@ -18,7 +18,11 @@ export async function subscribeCorpus(
   corpusId: string,
   options?: RequestOptions,
 ): Promise<Record<string, unknown>> {
-  return http.post<Record<string, unknown>>(`/v1/corpora/${corpusId}/subscribe`, undefined, options);
+  // Subscribing twice keeps one subscription (server side ON CONFLICT DO NOTHING).
+  return http.post<Record<string, unknown>>(`/v1/corpora/${corpusId}/subscribe`, undefined, {
+    signal: options?.signal,
+    idempotent: true,
+  });
 }
 
 export async function unsubscribeCorpus(

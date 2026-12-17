@@ -22,7 +22,11 @@ export async function search(
   if (options?.filters) body.filters = options.filters;
   if (options?.attribute_filters) body.attribute_filters = options.attribute_filters;
   if (options?.attribute_boosts) body.attribute_boosts = options.attribute_boosts;
-  return http.post<SearchResponse>(`/v1/corpora/${corpusId}/search`, body, options);
+  // Search is a read sent as POST: safe to retry like a GET.
+  return http.post<SearchResponse>(`/v1/corpora/${corpusId}/search`, body, {
+    signal: options?.signal,
+    idempotent: true,
+  });
 }
 
 export async function viewCache(

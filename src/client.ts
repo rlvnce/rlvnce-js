@@ -48,6 +48,67 @@ import * as usageMethods from "./methods/usage.js";
 
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
 
+/** HTTP methods that are safe to repeat after a failure the server may have seen. */
+const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "PATCH"]);
+
+/**
+ * Connection-level error codes that mean the request never reached the server
+ * (refused, DNS failure, no route, connect timeout). Safe to retry for any method.
+ */
+const NOT_SENT_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+/** Longest Retry-After the client will wait for; a longer one ends the retries. */
+const MAX_RETRY_AFTER_MS = 60_000;
+
+/**
+ * Per-request transport options.
+ * @internal
+ */
+export interface TransportRequestOptions extends RequestOptions {
+  /**
+   * Treat this request as safe to repeat (e.g. a search sent as POST), so it is
+   * retried on 5xx and timeouts like a GET. Defaults to true for GET, HEAD,
+   * OPTIONS, PUT, DELETE and PATCH, false for POST.
+   */
+  idempotent?: boolean;
+}
+
+/** Collect `code` values along an error's cause chain (and AggregateError members). */
+function errorCodes(err: unknown, depth = 0): string[] {
+  if (!err || typeof err !== "object" || depth > 5) return [];
+  const e = err as { code?: unknown; cause?: unknown; errors?: unknown };
+  const codes: string[] = [];
+  if (typeof e.code === "string") codes.push(e.code);
+  if (Array.isArray(e.errors)) {
+    for (const inner of e.errors) codes.push(...errorCodes(inner, depth + 1));
+  }
+  codes.push(...errorCodes(e.cause, depth + 1));
+  return codes;
+}
+
+/** True when a fetch error shows the connection was never made. */
+function isNotSentError(err: unknown): boolean {
+  const codes = errorCodes(err);
+  return codes.length > 0 && codes.every((c) => NOT_SENT_ERROR_CODES.has(c));
+}
+
+/** Parse a Retry-After header (seconds or HTTP date) into milliseconds. */
+function parseRetryAfter(value: string | null | undefined): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) return undefined;
+  return Math.max(0, date - Date.now());
+}
+
 interface ErrorBody {
   code?: string;
   http_status?: number;
@@ -80,38 +141,38 @@ export class HttpTransport {
     this.onResponse = options.onResponse;
   }
 
-  async get<T>(path: string, params?: Record<string, string | undefined>, options?: RequestOptions): Promise<T> {
+  async get<T>(path: string, params?: Record<string, string | undefined>, options?: TransportRequestOptions): Promise<T> {
     const url = this.buildUrl(path, params);
-    return this.requestWithRetry<T>(url, { method: "GET" }, options?.signal);
+    return this.requestWithRetry<T>(url, { method: "GET" }, options);
   }
 
-  async post<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  async post<T>(path: string, body?: unknown, options?: TransportRequestOptions): Promise<T> {
     const url = this.buildUrl(path);
     return this.requestWithRetry<T>(url, {
       method: "POST",
       body: body != null ? JSON.stringify(body) : undefined,
-    }, options?.signal);
+    }, options);
   }
 
-  async patch<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  async patch<T>(path: string, body?: unknown, options?: TransportRequestOptions): Promise<T> {
     const url = this.buildUrl(path);
     return this.requestWithRetry<T>(url, {
       method: "PATCH",
       body: body != null ? JSON.stringify(body) : undefined,
-    }, options?.signal);
+    }, options);
   }
 
-  async put<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  async put<T>(path: string, body?: unknown, options?: TransportRequestOptions): Promise<T> {
     const url = this.buildUrl(path);
     return this.requestWithRetry<T>(url, {
       method: "PUT",
       body: body != null ? JSON.stringify(body) : undefined,
-    }, options?.signal);
+    }, options);
   }
 
-  async delete(path: string, options?: RequestOptions): Promise<void> {
+  async delete(path: string, options?: TransportRequestOptions): Promise<void> {
     const url = this.buildUrl(path);
-    await this.requestWithRetry<undefined>(url, { method: "DELETE" }, options?.signal);
+    await this.requestWithRetry<undefined>(url, { method: "DELETE" }, options);
   }
 
   private buildUrl(path: string, params?: Record<string, string | undefined>): string {
@@ -125,8 +186,10 @@ export class HttpTransport {
     return url.toString();
   }
 
-  private async requestWithRetry<T>(url: string, init: RequestInit, userSignal?: AbortSignal): Promise<T> {
+  private async requestWithRetry<T>(url: string, init: RequestInit, options?: TransportRequestOptions): Promise<T> {
     const method = init.method ?? "GET";
+    const userSignal = options?.signal;
+    const idempotent = options?.idempotent ?? IDEMPOTENT_METHODS.has(method);
     let lastError: Error | undefined;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
@@ -145,7 +208,7 @@ export class HttpTransport {
         if (userSignal?.aborted) throw lastError;
 
         // Don't retry non-retryable errors
-        if (!this.isRetryable(lastError)) throw lastError;
+        if (!this.isRetryable(lastError, idempotent)) throw lastError;
 
         // Last attempt — don't retry, throw
         if (attempt === this.maxRetries) throw lastError;
@@ -198,6 +261,7 @@ export class HttpTransport {
         }
         const message = errBody?.message ?? errBody?.error ?? rawText ?? `HTTP ${res.status}`;
         const retryable = errBody?.retryable ?? RETRYABLE_STATUS_CODES.has(res.status);
+        const retryAfterMs = parseRetryAfter(res.headers?.get?.("retry-after"));
 
         this.onResponse?.({ method, url, status: res.status, durationMs, attempt, retryable });
 
@@ -208,6 +272,7 @@ export class HttpTransport {
           retryable,
           errBody?.details,
           errBody?.trace_id,
+          retryAfterMs,
         );
       }
 
@@ -229,24 +294,38 @@ export class HttpTransport {
     }
   }
 
-  private isRetryable(err: Error): boolean {
+  /**
+   * Retry policy.
+   * - Idempotent requests (GET, HEAD, OPTIONS, PUT, DELETE, PATCH, or marked
+   *   `idempotent`): retried on 429, 500, 502, 503, 504, a body with
+   *   `retryable: true`, network errors and timeouts.
+   * - Other requests (POST): retried only when the server surely did not act on
+   *   them: a 429, or a connection that was never made (refused, DNS failure,
+   *   no route, connect timeout). Never on 5xx, resets or timeouts, which may
+   *   come after the server has done the work.
+   * - Any request: a Retry-After longer than 60 s ends the retries.
+   */
+  private isRetryable(err: Error, idempotent: boolean): boolean {
     if (err instanceof RlvnceApiError) {
+      if (err.retryAfterMs !== undefined && err.retryAfterMs > MAX_RETRY_AFTER_MS) return false;
+      if (!idempotent) return err.status === 429;
       return err.retryable || RETRYABLE_STATUS_CODES.has(err.status);
     }
+    if (!idempotent) return isNotSentError(err);
     // Network errors and timeouts are retryable
     return true;
   }
 
   private computeRetryDelay(attempt: number, lastError?: Error): number {
-    // Respect Retry-After header for 429s
-    if (lastError instanceof RlvnceApiError && lastError.status === 429) {
-      // The Retry-After value may be in the error details or message;
-      // for now use the exponential backoff as baseline
-    }
     // Exponential backoff with jitter
     const base = this.retryDelay * Math.pow(2, attempt - 1);
     const jitter = base * 0.2 * Math.random();
-    return base + jitter;
+    const backoff = base + jitter;
+    // Respect Retry-After (429/503) when the server sends it
+    if (lastError instanceof RlvnceApiError && lastError.retryAfterMs !== undefined) {
+      return Math.max(backoff, lastError.retryAfterMs);
+    }
+    return backoff;
   }
 
   private sleep(ms: number, signal?: AbortSignal): Promise<void> {

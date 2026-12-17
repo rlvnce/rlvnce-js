@@ -158,7 +158,10 @@ const client = new RlvnceClient({
 });
 ```
 
-Retries use exponential backoff with jitter. Retryable status codes: 429, 500, 502, 503, 504. Network errors and timeouts are also retried. The `Retry-After` header on 429 responses is respected.
+Retries use exponential backoff with jitter. A `Retry-After` header is respected; if it asks for more than 60 seconds the client stops retrying and throws (`err.retryAfterMs` holds the wait).
+
+- **Reads and idempotent writes** (GET, PUT, PATCH, DELETE, and `search`, `subscribeCorpus`, `resetSource`): retried on 429, 500, 502, 503, 504, network errors and timeouts.
+- **Other POSTs** (`createCorpus`, `addSources`, `triggerCrawl`, `createSubscription`, `sendMessage`, ...): retried only when the server surely did not act on the request: a 429, or a connection that was never made (refused, DNS failure, no route, connect timeout). A 5xx, a reset connection or a timeout is thrown at once, because the server may already have done the work and a retry could create a duplicate. Check the state (e.g. `listCrawls`) before you repeat such a call.
 
 ## API Reference
 
